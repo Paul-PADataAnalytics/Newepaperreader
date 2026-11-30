@@ -48,6 +48,7 @@ uint32_t nowMs();
 uint32_t randomSeed();
 std::string clockText(int seconds);        // "4:07", "1:02:03"
 std::string plural(int n, const char* one, const char* many);
+std::string grouped(int v);                // 12345 -> "12,345"
 
 // Opens /data/<name> on the SD card (or data/data/<name> in the simulator).
 FILE* openData(const char* name, const char* mode);

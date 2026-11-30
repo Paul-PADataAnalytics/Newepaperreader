@@ -15,6 +15,18 @@
 #include "KlondikeApp.h"
 #include "TodoApp.h"
 #include "CalendarApp.h"
+#include "BalloonApp.h"
+#include "SummitApp.h"
+#include "HarvestApp.h"
+#include "EagleApp.h"
+#include "HansaApp.h"
+#include "LabyrinthApp.h"
+#include "DigApp.h"
+#include "ReversiApp.h"
+#include "PegsApp.h"
+#include "FifteenApp.h"
+#include "RiverboatApp.h"
+#include "YachtApp.h"
 #include "DisplayHAL.h"
 #include "TypographyEngine.h"
 #include "AppComm.h"
@@ -52,6 +64,18 @@ static Application* createCrevasse() { return new CrevasseApp(); }
 static Application* createKlondike() { return new KlondikeApp(); }
 static Application* createTodo() { return new TodoApp(); }
 static Application* createCalendar() { return new CalendarApp(); }
+static Application* createBalloon() { return new BalloonApp(); }
+static Application* createSummit() { return new SummitApp(); }
+static Application* createHarvests() { return new HarvestApp(); }
+static Application* createEagle() { return new EagleApp(); }
+static Application* createHansa() { return new HansaApp(); }
+static Application* createLabyrinth() { return new LabyrinthApp(); }
+static Application* createDig() { return new DigApp(); }
+static Application* createReversi() { return new ReversiApp(); }
+static Application* createPegs() { return new PegsApp(); }
+static Application* createFifteen() { return new FifteenApp(); }
+static Application* createRiverboat() { return new RiverboatApp(); }
+static Application* createYacht() { return new YachtApp(); }
 
 // ---- Home screen layout ----------------------------------------------------
 namespace {
@@ -132,6 +156,18 @@ void Launcher::init() {
     m_apps[APP_KLONDIKE]   = {"Klondike 1897", "Patience in a gold-rush cabin", createKlondike, ICON_GAMES};
     m_apps[APP_TODO]       = {"Todos",      "NootTask and Google Tasks", createTodo, ICON_TODO};
     m_apps[APP_CALENDAR]   = {"Calendar",   "Google Calendar, read-only", createCalendar, ICON_CALENDAR};
+    m_apps[APP_BALLOON]    = {"Channel Balloon 1785", "Dover to France by air", createBalloon, ICON_BALLOON};
+    m_apps[APP_SUMMIT]     = {"Summit 1924", "Climb Everest before the monsoon", createSummit, ICON_MOUNTAIN};
+    m_apps[APP_HARVESTS]   = {"Ten Harvests", "Steward a city of ancient Sumer", createHarvests, ICON_ZIGGURAT};
+    m_apps[APP_EAGLE]      = {"Eagle 1969", "Land on the Moon", createEagle, ICON_LANDER};
+    m_apps[APP_HANSA]      = {"Hansa 1392", "Trade the northern seas in a cog", createHansa, ICON_COG};
+    m_apps[APP_LABYRINTH]  = {"The Labyrinth", "Hunt the Minotaur in the dark", createLabyrinth, ICON_LABYRINTH};
+    m_apps[APP_DIG]        = {"Dig 1922", "Find the lost tomb in the Valley", createDig, ICON_DIG};
+    m_apps[APP_REVERSI]    = {"Reversi 1883", "Outflank the reader, disc by disc", createReversi, ICON_REVERSI};
+    m_apps[APP_PEGS]       = {"Peg Solitaire 1697", "Jump the pegs down to one", createPegs, ICON_PEGS};
+    m_apps[APP_FIFTEEN]    = {"Fifteen 1880", "Slide the tiles into order", createFifteen, ICON_FIFTEEN};
+    m_apps[APP_RIVERBOAT]  = {"Riverboat 1857", "Vingt-et-un down the Mississippi", createRiverboat, ICON_CARDS};
+    m_apps[APP_YACHT]      = {"Yacht 1938", "Five dice and twelve boxes", createYacht, ICON_DICE};
     m_activeAppIndex = -1;
     m_activeApp = nullptr;
 }

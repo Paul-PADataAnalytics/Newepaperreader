@@ -170,6 +170,15 @@ std::string plural(int n, const char* one, const char* many) {
     return std::to_string(n) + " " + (n == 1 ? one : many);
 }
 
+std::string grouped(int v) {
+    std::string digits = std::to_string(v < 0 ? -v : v), out;
+    for (size_t i = 0; i < digits.size(); i++) {
+        if (i > 0 && (digits.size() - i) % 3 == 0) out += ',';
+        out += digits[i];
+    }
+    return v < 0 ? "-" + out : out;
+}
+
 FILE* openData(const char* name, const char* mode) {
     std::string path = AppStorage::toVfsPath(AppStorage::toRuntimePath(std::string("/data/") + name));
     return fopen(path.c_str(), mode);

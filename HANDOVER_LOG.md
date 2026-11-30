@@ -17,7 +17,12 @@ See [Chapter 11](manual/11_todo_and_calendar.md). Verified on the device and on 
 - `Application::drawSleepScreen()` / `sleepScreenRefreshSec()`: the calendar's agenda sleep screen, redrawn on a timer wake after midnight (`s_sleepRefreshArmed`, `SLEEPR n` to test).
 - Companion: `android_app/lib/services/{sync_service,noot_task_service,google_service}.dart`; sync runs on every BLE connect. Google needs an Android OAuth client (see `android_app/README.md`).
 
-## Testing
+## Twelve more games (2026-11-30)
+See [Chapter 10](manual/10_games.md). **Simulator-verified only; not yet run on the device.** The ESP32 build succeeds (flash 37% -> 40%).
+- New games: Channel Balloon 1785, Summit 1924, Ten Harvests, Eagle 1969, Hansa 1392, The Labyrinth, Dig 1922, Reversi 1883, Peg Solitaire 1697, Fifteen 1880, Riverboat 1857, Yacht 1938. The Games list is now paged.
+- They share `GameShell` (`include/GameShell.h`: title, help, buttons, saved game via `GameArchive`); rules are in `src/apps/GameModels.cpp` and checked/balanced by `tools/test_game_models.cpp` (host build, about ten seconds).
+- To check on hardware: e-ink ghosting on the board games (they redraw with fast partial updates after a full refresh on entry), and the thinking time of Reversi's hardest level (estimated at about a second).
+
 - Simulator: `pio run -e native`, run the binary with the SD root as cwd (`SDL_VIDEODRIVER=dummy` for headless), drive it with `tools/sim_client.py` (taps, screenshots, protocol).
 - Device: `tools/device_console.py` (`STATUS`, taps, screenshots, `SLEEPT n` timed sleep/wake). Opening the port with pyserial's default DTR/RTS does not reset the board; clearing DTR/RTS does.
 - BLE: `tools/ble_protocol_test.py --upload FILE` (needs `bleak`).

@@ -23,7 +23,7 @@ Welcome to the LilyGo EPD47 E-Reader System **v3.0.0**! This is the complete cus
 - **[Chapter 7: Pictures](manual/07_image_viewer_app.md)** (v3.0.0): JPEG viewing with adjustable brightening and dithering.
 - **[Chapter 8: Calculator & Settings Applications](manual/08_calculator_and_settings.md)** (v3.0.0): Calculator and the Display / Power / Bluetooth / About settings.
 - **[Chapter 9: Power, Sleep & the Companion Protocol](manual/09_power_and_companion.md)** (v3.0.0): Sleep design, BLE protocol v2 and developer tools.
-- **[Chapter 10: Games](manual/10_games.md)** (v3.0.0): Tea Race 1866, The Keeper and Codebreaker 1917.
+- **[Chapter 10: Games](manual/10_games.md)** (v3.0.0): nineteen short games, from Tea Race 1866, The Keeper and Codebreaker 1917 to Channel Balloon 1785, Summit 1924, Hansa 1392, Reversi and Yacht.
 - **[Chapter 11: Todos, Calendar & the On-Screen Keyboard](manual/11_todo_and_calendar.md)** (v3.1.0): NootTask/Google todos with note editing, Google Calendar, agenda sleep screen, keyboard and sync protocol.
 
 ---

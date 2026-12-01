@@ -23,6 +23,12 @@ See [Chapter 10](manual/10_games.md). **Simulator-verified only; not yet run on 
 - They share `GameShell` (`include/GameShell.h`: title, help, buttons, saved game via `GameArchive`); rules are in `src/apps/GameModels.cpp` and checked/balanced by `tools/test_game_models.cpp` (host build, about ten seconds).
 - To check on hardware: e-ink ghosting on the board games (they redraw with fast partial updates after a full refresh on entry), and the thinking time of Reversi's hardest level (estimated at about a second).
 
+## Fifteen more games (2026-12-01)
+See [Chapter 10](manual/10_games.md). **Simulator-verified only; not yet run on the device.** There are now thirty-four games, five pages of the list.
+- New games: Wagon West 1848, Odyssey 1970, South Sea 1720, Ginger Beer 1851, Lifeline 1808, Great Fire 1666, Wireless 1912, Rutherford 1911, Cipher 1586, Mosaic 79, Lamplighter 1807, The Captain's Mistress, MENACE 1961, Nine Holes, Shut the Box.
+- Same `GameShell` frame. Their rules are in `src/apps/GameRules.cpp` (`include/GameRules.h`), checked and balanced by `tools/test_game_rules.cpp`.
+- To check on hardware, besides the points above: the thinking time of The Captain's Mistress at its hardest level (six plies; 12 ms on a desktop), whether the small figures are legible (the cipher letters in Cipher 1586, the tallies of a ten-by-ten Mosaic, the bead counts in MENACE), and the size of MENACE's save (one line per matchbox, up to about 300 lines, rewritten after every move).
+
 - Simulator: `pio run -e native`, run the binary with the SD root as cwd (`SDL_VIDEODRIVER=dummy` for headless), drive it with `tools/sim_client.py` (taps, screenshots, protocol).
 - Device: `tools/device_console.py` (`STATUS`, taps, screenshots, `SLEEPT n` timed sleep/wake). Opening the port with pyserial's default DTR/RTS does not reset the board; clearing DTR/RTS does.
 - BLE: `tools/ble_protocol_test.py --upload FILE` (needs `bleak`).

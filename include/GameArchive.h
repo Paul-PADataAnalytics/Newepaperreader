@@ -113,7 +113,14 @@ public:
 
     // An int that must lie in [lo, hi] (indices, enums, counts): reading
     // anything else fails the load rather than letting it index an array.
+    // Writing clamps, so that a counter that has run past its range can
+    // never leave a file behind that will not load again.
     void ranged(int& v, int lo, int hi) {
+        if (m_writing) {
+            int n = v < lo ? lo : (v > hi ? hi : v);
+            (*this)(n);
+            return;
+        }
         int n = v;
         (*this)(n);
         if (!m_ok) return;

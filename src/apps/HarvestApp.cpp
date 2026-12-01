@@ -116,32 +116,6 @@ void HarvestApp::drawScreen() {
     }
 }
 
-// One line of the plan: what is ordered on the left, four arrows on the right.
-void HarvestApp::stepper(int y, const std::string& title, const std::string& detail, int firstAction) {
-    const int bw = 56, bh = 60, gap = 6;
-    int bx = W - MARGIN - 4 * bw - 3 * gap;
-    int tw = bx - MARGIN - 10;
-    text(ellipsize(title, tw, FONT_BODY, true), MARGIN, y + 6, FONT_BODY, BLACK, true);
-    text(ellipsize(detail, tw, SMALL), MARGIN, y + 6 + lineHeight(FONT_BODY) + 4, SMALL, DARK);
-    for (int i = 0; i < 4; i++) {
-        Rect r(bx + i * (bw + gap), y + 10, bw, bh);
-        fillRoundRect(r.x, r.y, r.w, r.h, 10, WHITE);
-        strokeRoundRect(r.x, r.y, r.w, r.h, 10, 2, BLACK);
-        int cx = r.x + bw / 2, cy = r.y + bh / 2;
-        bool left = i < 2, twice = i == 0 || i == 3;
-        if (twice) {
-            if (left) { chevronLeft(cx - 7, cy, 22); chevronLeft(cx + 7, cy, 22); }
-            else { chevronRight(cx - 7, cy, 22); chevronRight(cx + 7, cy, 22); }
-        } else if (left) {
-            chevronLeft(cx, cy, 22);
-        } else {
-            chevronRight(cx, cy, 22);
-        }
-        addButton(Rect(r.x - gap / 2, y, bw + gap, bh + 20), firstAction + i);
-    }
-    hRule(y + 88);
-}
-
 void HarvestApp::drawPlan() {
     const Sumer& g = m_g;
     head("Year " + std::to_string(g.year) + " of 10", "Rules");

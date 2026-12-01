@@ -27,6 +27,21 @@
 #include "FifteenApp.h"
 #include "RiverboatApp.h"
 #include "YachtApp.h"
+#include "WagonApp.h"
+#include "OdysseyApp.h"
+#include "SouthSeaApp.h"
+#include "GingerApp.h"
+#include "LifelineApp.h"
+#include "FireApp.h"
+#include "WirelessApp.h"
+#include "RutherfordApp.h"
+#include "CipherApp.h"
+#include "MosaicApp.h"
+#include "LampsApp.h"
+#include "MistressApp.h"
+#include "MenaceApp.h"
+#include "ShutBoxApp.h"
+#include "NineHolesApp.h"
 #include "DisplayHAL.h"
 #include "TypographyEngine.h"
 #include "AppComm.h"
@@ -76,6 +91,21 @@ static Application* createPegs() { return new PegsApp(); }
 static Application* createFifteen() { return new FifteenApp(); }
 static Application* createRiverboat() { return new RiverboatApp(); }
 static Application* createYacht() { return new YachtApp(); }
+static Application* createWagon() { return new WagonApp(); }
+static Application* createOdyssey() { return new OdysseyApp(); }
+static Application* createSouthSea() { return new SouthSeaApp(); }
+static Application* createGinger() { return new GingerApp(); }
+static Application* createLifeline() { return new LifelineApp(); }
+static Application* createFire() { return new FireApp(); }
+static Application* createWireless() { return new WirelessApp(); }
+static Application* createRutherford() { return new RutherfordApp(); }
+static Application* createCipher() { return new CipherApp(); }
+static Application* createMosaic() { return new MosaicApp(); }
+static Application* createLamps() { return new LampsApp(); }
+static Application* createMistress() { return new MistressApp(); }
+static Application* createMenace() { return new MenaceApp(); }
+static Application* createShutBox() { return new ShutBoxApp(); }
+static Application* createNineHoles() { return new NineHolesApp(); }
 
 // ---- Home screen layout ----------------------------------------------------
 namespace {
@@ -168,6 +198,21 @@ void Launcher::init() {
     m_apps[APP_FIFTEEN]    = {"Fifteen 1880", "Slide the tiles into order", createFifteen, ICON_FIFTEEN};
     m_apps[APP_RIVERBOAT]  = {"Riverboat 1857", "Vingt-et-un down the Mississippi", createRiverboat, ICON_CARDS};
     m_apps[APP_YACHT]      = {"Yacht 1938", "Five dice and twelve boxes", createYacht, ICON_DICE};
+    m_apps[APP_WAGON]      = {"Wagon West 1848", "Two thousand miles to Oregon", createWagon, ICON_WAGON};
+    m_apps[APP_ODYSSEY]    = {"Odyssey 1970", "Bring Apollo 13 home", createOdyssey, ICON_CAPSULE};
+    m_apps[APP_SOUTHSEA]   = {"South Sea 1720", "Ride the Bubble, and get out", createSouthSea, ICON_BUBBLE};
+    m_apps[APP_GINGER]     = {"Ginger Beer 1851", "A stall at the Great Exhibition", createGinger, ICON_BOTTLE};
+    m_apps[APP_LIFELINE]   = {"Lifeline 1808", "Fire a rope to a wreck", createLifeline, ICON_MORTAR};
+    m_apps[APP_FIRE]       = {"Great Fire 1666", "Save what you can of London", createFire, ICON_FIRE};
+    m_apps[APP_WIRELESS]   = {"Wireless 1912", "Read Morse off the key", createWireless, ICON_WIRELESS};
+    m_apps[APP_RUTHERFORD] = {"Rutherford 1911", "Find the atoms in the foil", createRutherford, ICON_ATOM};
+    m_apps[APP_CIPHER]     = {"Cipher 1586", "Unpick a line of secret writing", createCipher, ICON_QUILL};
+    m_apps[APP_MOSAIC]     = {"Mosaic 79", "Lay a floor from the tally", createMosaic, ICON_MOSAIC};
+    m_apps[APP_LAMPS] = {"Lamplighter 1807", "Light every lamp in Pall Mall", createLamps, ICON_LAMP};
+    m_apps[APP_MISTRESS] = {"The Captain's Mistress", "Four in a row, against the reader", createMistress, ICON_FOUR};
+    m_apps[APP_MENACE] = {"MENACE 1961", "Teach matchboxes noughts and crosses", createMenace, ICON_MATCHBOX};
+    m_apps[APP_SHUTBOX] = {"Shut the Box", "Dice, nine tiles and an old pub game", createShutBox, ICON_SHUTBOX};
+    m_apps[APP_NINEHOLES] = {"Nine Holes", "Golf patience: a round of nine deals", createNineHoles, ICON_GOLF};
     m_activeAppIndex = -1;
     m_activeApp = nullptr;
 }

@@ -21,6 +21,7 @@ struct GameEntry {
 };
 
 const GameEntry kGames[] = {
+    // Story and strategy
     {APP_TEARACE, "Tea Race 1866", "Race a clipper from China to London", ICON_SHIP, EMBLEM_ICON},
     {APP_KEEPER, "The Keeper", "Keep a lighthouse through winter", ICON_LIGHTHOUSE, EMBLEM_ICON},
     {APP_CODEBREAKER, "Codebreaker 1917", "Break the enemy cipher", ICON_KEY, EMBLEM_ICON},
@@ -29,17 +30,34 @@ const GameEntry kGames[] = {
     {APP_HARVESTS, "Ten Harvests", "Steward a city of ancient Sumer", ICON_ZIGGURAT, EMBLEM_ICON},
     {APP_EAGLE, "Eagle 1969", "Land on the Moon before the fuel is gone", ICON_LANDER, EMBLEM_ICON},
     {APP_HANSA, "Hansa 1392", "Trade the northern seas in a cog", ICON_COG, EMBLEM_ICON},
+    {APP_WAGON, "Wagon West 1848", "Two thousand miles to Oregon", ICON_WAGON, EMBLEM_ICON},
+    {APP_ODYSSEY, "Odyssey 1970", "Bring Apollo 13 home", ICON_CAPSULE, EMBLEM_ICON},
+    {APP_SOUTHSEA, "South Sea 1720", "Ride the Bubble, and get out in time", ICON_BUBBLE, EMBLEM_ICON},
+    {APP_GINGER, "Ginger Beer 1851", "A stall at the Great Exhibition", ICON_BOTTLE, EMBLEM_ICON},
+    {APP_LIFELINE, "Lifeline 1808", "Fire a rope to a ship in the surf", ICON_MORTAR, EMBLEM_ICON},
+    {APP_FIRE, "Great Fire 1666", "Save what you can of London", ICON_FIRE, EMBLEM_ICON},
+    {APP_WIRELESS, "Wireless 1912", "Read Morse off the key", ICON_WIRELESS, EMBLEM_ICON},
+    // Deduction and puzzles
     {APP_LABYRINTH, "The Labyrinth", "Hunt the Minotaur in the dark", ICON_LABYRINTH, EMBLEM_ICON},
     {APP_DIG, "Dig 1922", "Find the lost tomb in the Valley", ICON_DIG, EMBLEM_ICON},
-    {APP_WORDSEARCH, "Word Search", "Ring the words hidden in the grid", ICON_GAMES, EMBLEM_WORDS},
-    {APP_NUMBERPLACE, "Number Place", "Sudoku, as it first appeared in 1979", ICON_GAMES, EMBLEM_GRID},
+    {APP_RUTHERFORD, "Rutherford 1911", "Find the atoms by what bounces off", ICON_ATOM, EMBLEM_ICON},
+    {APP_CIPHER, "Cipher 1586", "Unpick a line of secret writing", ICON_QUILL, EMBLEM_ICON},
     {APP_CREVASSE, "Crevasse 1911", "Flag the crevasses, cross the ice", ICON_GAMES, EMBLEM_FLAG},
-    {APP_KLONDIKE, "Klondike 1897", "Patience in a gold-rush cabin", ICON_GAMES, EMBLEM_CARDS},
+    {APP_MOSAIC, "Mosaic 79", "Lay a floor from the mason's tally", ICON_MOSAIC, EMBLEM_ICON},
+    {APP_NUMBERPLACE, "Number Place", "Sudoku, as it first appeared in 1979", ICON_GAMES, EMBLEM_GRID},
+    {APP_WORDSEARCH, "Word Search", "Ring the words hidden in the grid", ICON_GAMES, EMBLEM_WORDS},
+    {APP_LAMPS, "Lamplighter 1807", "Light every lamp in Pall Mall", ICON_LAMP, EMBLEM_ICON},
+    // Boards, cards and dice
     {APP_REVERSI, "Reversi 1883", "Outflank the reader, disc by disc", ICON_REVERSI, EMBLEM_ICON},
+    {APP_MISTRESS, "The Captain's Mistress", "Four in a row, against the reader", ICON_FOUR, EMBLEM_ICON},
+    {APP_MENACE, "MENACE 1961", "Teach matchboxes noughts and crosses", ICON_MATCHBOX, EMBLEM_ICON},
     {APP_PEGS, "Peg Solitaire 1697", "Jump the pegs down to one", ICON_PEGS, EMBLEM_ICON},
     {APP_FIFTEEN, "Fifteen 1880", "Slide the tiles into order", ICON_FIFTEEN, EMBLEM_ICON},
+    {APP_KLONDIKE, "Klondike 1897", "Patience in a gold-rush cabin", ICON_GAMES, EMBLEM_CARDS},
+    {APP_NINEHOLES, "Nine Holes", "Golf patience: a round of nine deals", ICON_GOLF, EMBLEM_ICON},
     {APP_RIVERBOAT, "Riverboat 1857", "Vingt-et-un down the Mississippi", ICON_CARDS, EMBLEM_ICON},
     {APP_YACHT, "Yacht 1938", "Five dice and twelve boxes", ICON_DICE, EMBLEM_ICON},
+    {APP_SHUTBOX, "Shut the Box", "Dice, nine tiles and an old pub game", ICON_SHUTBOX, EMBLEM_ICON},
 };
 constexpr int kGameCount = sizeof(kGames) / sizeof(kGames[0]);
 constexpr int kRowY = HEADER_H + 4;

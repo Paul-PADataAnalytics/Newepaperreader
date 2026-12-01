@@ -33,5 +33,4 @@ private:
 
     void drawPlan();
     void drawEnd();
-    void stepper(int y, const std::string& title, const std::string& detail, int firstAction);
 };

@@ -36,6 +36,6 @@ Welcome to the official 8-chapter reference manual for the **LilyGo EPD47 E-Read
 - **[Browser simulator & GitHub Pages](web_simulator.md)**  
   Run the firmware in a web browser, and publish it with GitHub Pages.
 - **[Chapter 10: Games](10_games.md)** (v3.0.0)  
-  Nineteen short games: story and strategy (Tea Race, The Keeper, Channel Balloon, Summit, Ten Harvests, Eagle, Hansa), deduction (Codebreaker, The Labyrinth, Dig, Crevasse) and boards, cards and dice.
+  Thirty-four short games: story and strategy (Tea Race, The Keeper, Channel Balloon, Summit, Hansa, Wagon West, Odyssey, South Sea, Great Fire and more), deduction and puzzles (Codebreaker, The Labyrinth, Dig, Rutherford, Cipher, Mosaic, Crevasse) and boards, cards and dice (Reversi, The Captain's Mistress, MENACE, Nine Holes, Shut the Box and more).
 - **[Chapter 11: Todos, Calendar & the On-Screen Keyboard](11_todo_and_calendar.md)** (v3.1.0)  
   NootTask and Google Tasks todos (with note editing), read-only Google Calendar with an agenda sleep screen, the fast on-screen keyboard, and the sync protocol.

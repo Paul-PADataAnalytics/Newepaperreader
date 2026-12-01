@@ -1,20 +1,27 @@
 # Chapter 10: Games
 
 > **App Version**: v3.0.0  
-> **Last Verified**: 2026-11-30 (the twelve games from Channel Balloon onwards: in the simulator only, not yet on the device)  
+> **Last Verified**: 2026-12-01 (the twenty-seven games from Channel Balloon onwards: in the simulator only, not yet on the device)  
 
 The **Games** tile on the home screen opens a list of short, touch-only games, eight to a page (*Previous* / *Next* at the bottom). Leaving a game returns to the page of the list it was opened from. Each game remembers your best result.
 
-| Story and strategy | Deduction | Boards, cards and dice |
+| Story and strategy | Deduction and puzzles | Boards, cards and dice |
 |---|---|---|
-| Tea Race 1866 | Codebreaker 1917 | Word Search |
-| The Keeper | The Labyrinth | Number Place |
-| Channel Balloon 1785 | Dig 1922 | Klondike 1897 |
-| Summit 1924 | Crevasse 1911 | Reversi 1883 |
-| Ten Harvests | | Peg Solitaire 1697 |
-| Eagle 1969 | | Fifteen 1880 |
-| Hansa 1392 | | Riverboat 1857 |
-| | | Yacht 1938 |
+| Tea Race 1866 | The Labyrinth | Reversi 1883 |
+| The Keeper | Dig 1922 | The Captain's Mistress |
+| Codebreaker 1917 | Rutherford 1911 | MENACE 1961 |
+| Channel Balloon 1785 | Cipher 1586 | Peg Solitaire 1697 |
+| Summit 1924 | Crevasse 1911 | Fifteen 1880 |
+| Ten Harvests | Mosaic 79 | Klondike 1897 |
+| Eagle 1969 | Number Place | Nine Holes |
+| Hansa 1392 | Word Search | Riverboat 1857 |
+| Wagon West 1848 | Lamplighter 1807 | Yacht 1938 |
+| Odyssey 1970 | | Shut the Box |
+| South Sea 1720 | | |
+| Ginger Beer 1851 | | |
+| Lifeline 1808 | | |
+| Great Fire 1666 | | |
+| Wireless 1912 | | |
 
 The games from Channel Balloon onwards share one frame: a title screen with *How to play*, a *Continue* button whenever a game is in progress, and a *Rules* button on the playing screens. A game in progress is saved after every move, so it survives leaving the game, the reader going to sleep, and a restart.
 
@@ -135,6 +142,92 @@ One sailing season, thirty weeks, trading between Lübeck, Bergen, London, Bruge
 
 ---
 
+## Wagon West 1848
+
+*The Oregon Trail* (1971): five people, six oxen and one wagon, two thousand miles from Independence, Missouri.
+
+- Each week choose *Travel steadily* (about 125 miles), *Drive hard* (further, but it wears everyone down and kills oxen), *Stop to hunt* (a box of powder for 120 to 300 lb of meat, and half a week's travel) or *Rest in camp*. Rations are *Filling*, *Meagre* or *Bare bones*: less food eaten, more health lost.
+- At each of four rivers, ford it, caulk the wagon and float it, pay the ferryman $12, or wait a week for the water to change. The odds of swamping are shown. At six forts the sutler sells food, oxen, spare parts and powder, dearer the further west.
+- Sickness, broken wheels, strayed oxen and thieves come at random. With no food left health falls fast, and nothing makes up for it. The going slows in the Rockies and again in the Blue Mountains, snow begins in mid-September, and a party still on the trail in mid-November is lost.
+- Start as a banker ($350), a carpenter ($200, score doubled) or a farmer ($100, score trebled). The score counts those who arrive, their health and what is left.
+- A prudent carpenter arrives about four times in five, with four of the five alive, in about 22 weeks. Driving hard all the way never gets there.
+- Code: `src/apps/WagonApp.cpp`. Save: `/data/wagon.txt`.
+
+---
+
+## Odyssey 1970
+
+Apollo 13: the command module is dead, and the lunar module, built to keep two men alive for two days, must keep three alive for four.
+
+- Ten eight-hour watches to the edge of the atmosphere. Each watch choose the power to run (*Least* 100 Ah, *Low* 170, *Full* 300; more power also boils off more cooling water) and one thing for the crew to do.
+- *Sleep* restores the crew. *Build the adaptor* fits the command module's square canisters to the lunar module's round holes; until it is built the carbon dioxide climbs every watch after the second. *Correct the course* costs 40 Ah more and may fail if the crew are worn out or the ship is cold. *The long burn*, in the first watch only, brings splashdown a watch nearer for 150 Ah.
+- Least power is cold: it wears the crew down and they sleep badly. Venting gas pushes the ship off course from time to time.
+- She must arrive inside the entry corridor with 250 Ah left to wake the command module, with water in the tanks, air fit to breathe and a crew able to run the checklist. The screen shows what the rest of the flight needs on least power.
+- Splashdown scores 100, plus the crew's fitness, the power and water in hand, and 50 for a dead-centre entry. Careful flying comes home about three times in four; full power throughout never does.
+- Code: `src/apps/OdysseyApp.cpp`. Save: `/data/odyssey.txt`.
+
+---
+
+## South Sea 1720
+
+The South Sea Bubble, a fortnight at a time, with a thousand pounds.
+
+- Each fortnight buy or sell South Sea shares at the day's price, five at a time or all at once, then *Wait a fortnight*. The price rises, with stumbles, until some fortnight between spring and autumn when it breaks; after that it falls by a third or more each fortnight.
+- The talk of Exchange Alley is shown each fortnight. Uneasy talk is heard most often in the last weeks before the break, but sometimes for no reason and sometimes not at all.
+- The Sword Blade Bank lends 500 pounds at a time against your shares, up to six-tenths of their value, at two in the hundred a fortnight. If the shares fall until the loan is nearly their whole value, the bank sells them.
+- At the end of December everything is turned into money and the loan repaid: what is left is your score. Holding to the end returns about what you began with; selling on a warning does a good deal better; borrowing and holding usually ends in ruin.
+- Code: `src/apps/SouthSeaApp.cpp`. Save: `/data/southsea.txt`.
+
+---
+
+## Ginger Beer 1851
+
+*Lemonade Stand* (1973) outside the Great Exhibition: twelve trading days, starting with ten shillings.
+
+- Each morning you see the sky and what kind of day it is, then decide how many dozen bottles to brew, the price of a glass (a penny to sixpence) and how many sandwich-board men to hire at sixpence each.
+- Thirst follows the weather: a hot day sells half as much again as a fair one, a wet day a quarter. The morning sky is right about seven times in ten.
+- Monday to Thursday are shilling days, with great crowds who will pay a penny or tuppence and not much more. Friday is a half-crown day and Saturday a five-shilling day: far fewer people, who hardly mind the price.
+- Now and then the Queen visits and trade nearly doubles, or a thunderstorm empties the park. Half of what is not sold keeps until tomorrow; the brewer's price for a dozen rises as the summer goes on.
+- Your purse after the twelfth day is the score. Setting the price by the kind of day roughly doubles what a flat tuppence earns.
+- Code: `src/apps/GingerApp.cpp`. Save: `/data/ginger.txt`.
+
+---
+
+## Lifeline 1808
+
+Captain Manby's mortar on the Norfolk coast: fire a line over a ship breaking up in the surf.
+
+- Set the elevation (25 to 45 degrees) and the charge of powder (4 to 16 ounces), and fire. The shot must fall within ten yards of the wreck. In still air with good powder each ounce throws it 30 yards at 45 degrees; the screen works that sum for you.
+- Nothing on a beach in a gale is as the table says. The wind holds the shot back, it gusts, and the cask of powder may be better or worse than it looks, the same for every shot at one wreck. So watch where each shot falls (they are numbered on the picture) and correct in proportion.
+- Six shots at each wreck. The first two misses cost only time; after the third, and each miss after it, the sea takes a quarter of those still aboard. Once the line is across everyone left is hauled ashore.
+- Five wrecks make a winter; the lives saved are your score. A gunner who corrects from each fall reaches nearly every wreck in two or three shots; the range table alone reaches about half.
+- Code: `src/apps/LifelineApp.cpp`. Save: `/data/lifeline.txt`.
+
+---
+
+## Great Fire 1666
+
+London, Sunday 2 September 1666: the fire has reached the warehouses of Thames Street.
+
+- The City is 72 blocks, eight by nine, with the river along the bottom. Each turn (a third of a day) the fire may leap from a burning block to its neighbours: most likely downwind, less across the wind, seldom against it. A block burns for two turns and is then ash.
+- Before the fire moves you may do three things, four once the King sends the Navy's men. With *Pull down* chosen, tap a standing block to make a gap the fire cannot cross. With *Soak* chosen, tap a block to make it harder to light for one turn. *Let it burn* ends the turn early.
+- The east wind may veer after the first day, and after the second it may drop, which slows the fire everywhere.
+- The fire ends when nothing is alight. Every block standing scores one, and each of the four great buildings (St Paul's, the Guildhall, the Royal Exchange and the Tower) scores four more. Left alone the fire takes two blocks in three; a firebreak in the right place saves about twice as much.
+- Code: `src/apps/FireApp.cpp`. Save: `/data/fire.txt`.
+
+---
+
+## Wireless 1912
+
+A Marconi operator's watch: five messages in Morse, read letter by letter.
+
+- Each letter is shown as its dots and dashes on a strip of tape. Press the letter it stands for. A wrong key is a slip; three slips in one message and it is lost in the static.
+- Three grades: *Probationer* (eight letters, with the code printed on the keys), *Operator* (the whole alphabet) and *Senior operator* (letters and figures). The whole code is on the second *Rules* page.
+- You are marked on the letters read right in a hundred, with the speed in letters a minute; the best of each is kept for each grade. The clock stops when the reader is put down.
+- Code: `src/apps/WirelessApp.cpp`. Save: `/data/wireless.txt`.
+
+---
+
 ## The Labyrinth
 
 *Hunt the Wumpus* (1973) under the palace of Knossos.
@@ -156,6 +249,50 @@ Find the tomb in the Valley of the Kings before Lord Carnarvon's money runs out.
 - Tap a square to trench it; each trench costs a day. A trench that finds nothing shows how many of the eight squares around it hide something (a dot for none).
 - Uncover all ten buried squares to win. Three seasons: 30, 25 and 22 days; a methodical digger needs about 21.
 - Code: `src/apps/DigApp.cpp`. Save: `/data/dig.txt`.
+
+---
+
+## Rutherford 1911
+
+The board game *Black Box* (1977) in Rutherford's laboratory: find the atoms hidden in a square of gold foil by what happens to the particles you fire at it.
+
+- The foil is eight squares by eight, with 32 points round the edge. Tap a point to fire a particle straight in from there. **A**: it struck an atom head on and was absorbed. **R**: it came back out where it went in. A number: it came out somewhere else, and both ends of its path carry that number.
+- A particle about to pass an atom diagonally ahead of it is turned a right angle away from that atom. With an atom diagonally ahead on both sides it is turned right round, and an atom beside the square it would enter by sends it back at once.
+- Tap squares of the foil to mark where you think the atoms are, then *Declare*. Each particle costs a point, two if it came out elsewhere; each mark in the wrong place costs five. The lowest score is best, and the atoms are then shown.
+- Two levels: four atoms or five.
+- Code: `src/apps/RutherfordApp.cpp`. Save: `/data/rutherford.txt`.
+
+---
+
+## Cipher 1586
+
+Cryptograms at Sir Francis Walsingham's desk: forty well-known lines, each with every letter swapped for another.
+
+- The small letters are the cipher. Tap one and every place it occurs is marked; then tap the letter you think it stands for on the keys below. Tap another key to change your mind, or *Clear* to take it away. Keys already used are shaded.
+- *A hint* fills in one letter. The line is read when every letter is right, and its author is then named. Lines do not repeat until all forty have been seen.
+- Lines read, and how many of them without a hint, are kept.
+- Code: `src/apps/CipherApp.cpp`. Save: `/data/cipher.txt`.
+
+---
+
+## Mosaic 79
+
+Nonograms, laid as a Roman floor in Pompeii.
+
+- The numbers beside each row and above each column are the lengths of its runs of dark tiles, in order. With *Lay tiles* chosen, tap a square to lay a tile and again to lift it; with *Mark bare*, a tap puts a dot on a square you know is empty.
+- A tally turns grey when its row or column agrees with it; the floor is finished when every tally is grey.
+- Three sizes: six by six, eight by eight and ten by ten. Every floor is made so that it can be finished by reasoning a line at a time, without guessing. The best time is kept for each size.
+- Code: `src/apps/MosaicApp.cpp`. Save: `/data/mosaic.txt`.
+
+---
+
+## Lamplighter 1807
+
+The puzzle *Lights Out* on Pall Mall, the first street lit by gas.
+
+- Touch a lamp and it changes, lit to dark or dark to lit, and so do the lamps directly above, below, left and right of it. Get every lamp alight.
+- Three streets: sixteen lamps put out with four touches, twenty-five with six, and twenty-five with ten. Each can be lit again in as many touches as it was put out with; the fewest you have managed is kept.
+- Code: `src/apps/LampsApp.cpp`. Save: `/data/lamps.txt`.
 
 ---
 
@@ -211,14 +348,59 @@ The dice game Yahtzee was made from: twelve turns, twelve boxes, 297 for a perfe
 
 ---
 
+## The Captain's Mistress
+
+Four in a row, the game Captain Cook is said to have played for hours in his cabin, against the reader.
+
+- You play dark and move first. Tap a column and your disc falls to the lowest empty place in it. The first to get four in an unbroken line, upright, level or slanting, has won; the winning four are joined.
+- Three opponents: *The cabin boy*, *The bosun* and *The captain*, who looks six moves ahead. Won, lost and drawn are kept for each.
+- Code: `src/apps/MistressApp.cpp`. Save: `/data/mistress.txt`.
+
+---
+
+## MENACE 1961
+
+Donald Michie's Matchbox Educable Noughts And Crosses Engine: a machine made of matchboxes and beads that learns the game by playing you.
+
+- There is a matchbox for every position the machine can meet, holding beads for each square that is free. It plays noughts and moves first, by drawing a bead from the box for the position in front of it. The small figures on the board are the beads that were in the box it last opened.
+- When it wins, three beads are added to every box it used; for a draw, one; when it loses, the beads it drew are taken away. It starts out hopeless. Play it well and after a few dozen games it stops losing (against perfect play its losses fall from about one game in two to one in a hundred).
+- The tally and the strip beneath it show how the latest games went. What it has learnt is kept from one day to the next; *Empty the matchboxes* on the title screen, tapped twice, starts it again from nothing.
+- Code: `src/apps/MenaceApp.cpp`. Save: `/data/menace.txt`.
+
+---
+
+## Nine Holes
+
+Golf patience: nine deals make a round, and par is thirty-six.
+
+- Thirty-five cards are dealt face up in seven columns and one more starts the pile. Tap the bottom card of a column to move it to the pile if it is one higher or one lower than the card showing there; suits do not matter, and aces and kings are neighbours. When nothing fits, tap the stock to turn its next card on to the pile.
+- The hole ends when the stock of sixteen is gone and nothing more will go. Every card left on the table is a stroke; par for a hole is four. The best round is kept.
+- Code: `src/apps/NineHolesApp.cpp`. Save: `/data/nineholes.txt`.
+
+---
+
+## Shut the Box
+
+The old pub game of dice and nine hinged tiles.
+
+- Throw the dice, tap open tiles that add up to the throw, and *Shut them*. Once the 7, 8 and 9 are down you may throw one die instead of two.
+- A round ends when no open tiles will make the throw: the tiles left standing count against you. Shut all nine and you have shut the box, which counts nothing.
+- A game is five rounds, and the lowest total is best. Taking the fewest, highest tiles each time scores about 56.
+- Code: `src/apps/ShutBoxApp.cpp`. Save: `/data/shutbox.txt`.
+
+---
+
 ## For developers
 
-- `GameShell` (`include/GameShell.h`) is the frame shared by the twelve games above: title screen, paged help, buttons, the refresh policy and the saved game. A game supplies its screens, its actions and one `io()` function that lists what it saves (`include/GameArchive.h`); a save that cannot be read in full is discarded rather than half loaded.
-- The rules live in `include/GameModels.h` / `src/apps/GameModels.cpp`, free of drawing code. `tools/test_game_models.cpp` checks them on the host and plays each story game thousands of times with a few simple strategies; the figures quoted above come from it:
+- `GameShell` (`include/GameShell.h`) is the frame shared by the twenty-seven games from Channel Balloon onwards: title screen, paged help, buttons, the refresh policy and the saved game. A game supplies its screens, its actions and one `io()` function that lists what it saves (`include/GameArchive.h`); a save that cannot be read in full is discarded rather than half loaded. Every saved number that is used as an index, a count or a divisor is read with `ranged()`, which refuses a value outside its limits (and, when writing, clamps to them, so that a file is never written that cannot be read back). A model's `io()` should also refuse combinations that leave the player with no move, but must accept every state that play can reach: `test_game_rules` saves and reloads games at every stage to check both.
+- The rules live apart from the drawing code: `include/GameModels.h` / `src/apps/GameModels.cpp` for the twelve games from Channel Balloon to Yacht, and `include/GameRules.h` / `src/apps/GameRules.cpp` for the fifteen from Wagon West to Shut the Box. `tools/test_game_models.cpp` and `tools/test_game_rules.cpp` check them on the host and play each game thousands of times with a few simple strategies; the figures quoted above come from them:
 
   ```bash
   g++ -std=c++11 -O2 -Iinclude -o test_game_models tools/test_game_models.cpp src/apps/GameModels.cpp && ./test_game_models
+  g++ -std=c++11 -O2 -Iinclude -o test_game_rules tools/test_game_rules.cpp src/apps/GameRules.cpp src/apps/GameModels.cpp && ./test_game_rules
   ```
 
+  The last section of `test_game_rules` damages saved games at random and plays on from whatever still loads; add `-fsanitize=address,undefined -g` to the compile line to have a bad index or overflow reported.
+- Model code is compiled for the device with the Arduino headers, whose macros include `LOW`, `HIGH`, `INPUT` and `DEFAULT`: do not use those names for enumerators. Only the device build (`pio run -e t5-47-s3`) will tell you.
 - Emblems for the list and title screens are generated by `tools/generate_ui_icons.py`.
 - To add a game: write the model and its checks, derive an app from `GameShell`, give it an `AppId` at the end of the enum in `include/Launcher.h`, register it in `src/ui/Launcher.cpp` and add a row to `kGames` in `src/apps/GamesApp.cpp`.

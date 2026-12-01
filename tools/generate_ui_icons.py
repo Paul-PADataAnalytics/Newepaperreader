@@ -398,6 +398,215 @@ def icon_dice():
     return img
 
 
+def icon_wagon():
+    img, d = canvas()
+    # Covered wagon: bowed canvas top, box and two wheels.
+    d.pieslice((14 * SS, 10 * SS, 82 * SS, 86 * SS), 180, 360, outline=0, width=STROKE)
+    for x in (36, 60):
+        d.arc(((x - 22) * SS, 12 * SS, (x + 22) * SS, 84 * SS), 200, 340, fill=0, width=3 * SS)
+    rrect(d, (12, 46, 84, 62), 2, fill=0)
+    for x in (28, 68):
+        ring(d, x, 72, 13, width=5 * SS, fill=255)
+        dot(d, x, 72, 3)
+    line(d, [(84, 54), (94, 50)], width=4 * SS)
+    return img
+
+
+def icon_capsule():
+    img, d = canvas()
+    # Command module: a blunt cone with a hatch window, heat shield below.
+    cone = [(48, 10), (80, 66), (16, 66)]
+    poly(d, cone, fill=255)
+    line(d, cone + [cone[0]])
+    d.chord((14 * SS, 52 * SS, 82 * SS, 82 * SS), 0, 180, fill=0)
+    rrect(d, (40, 36, 56, 50), 3, width=4 * SS)
+    line(d, [(48, 10), (48, 4)], width=4 * SS)
+    for x in (30, 48, 66):
+        line(d, [(x, 86), (x, 92)], width=3 * SS)
+    return img
+
+
+def icon_bubble():
+    img, d = canvas()
+    # A price that climbs and climbs, and a bubble at the top of it.
+    line(d, [(10, 84), (10, 14)], width=4 * SS)
+    line(d, [(10, 84), (88, 84)], width=4 * SS)
+    line(d, [(14, 76), (30, 68), (44, 56), (56, 40), (64, 24)], width=5 * SS)
+    line(d, [(64, 24), (70, 60), (86, 74)], width=5 * SS)
+    ring(d, 66, 18, 11, width=4 * SS, fill=255)
+    return img
+
+
+def icon_bottle():
+    img, d = canvas()
+    # A stone ginger-beer bottle and a glass.
+    body = [(22, 86), (22, 44), (30, 30), (30, 12), (44, 12), (44, 30), (52, 44), (52, 86)]
+    poly(d, body, fill=255)
+    line(d, body + [body[0]])
+    d.rectangle((22 * SS, 54 * SS, 52 * SS, 70 * SS), fill=0)
+    line(d, [(28, 12), (46, 12)], width=7 * SS)
+    glass = [(62, 50), (84, 50), (80, 86), (66, 86)]
+    poly(d, glass, fill=255)
+    line(d, glass + [glass[0]], width=4 * SS)
+    line(d, [(64, 62), (82, 62)], width=3 * SS)
+    return img
+
+
+def icon_mortar():
+    img, d = canvas()
+    # A stubby mortar on its bed, and the line it throws arching away.
+    gun = Image.new("L", (S, S), 255)
+    gd = ImageDraw.Draw(gun)
+    gd.rounded_rectangle((16 * SS, 54 * SS, 50 * SS, 76 * SS), radius=6 * SS, fill=0)
+    gun = gun.rotate(40, resample=Image.BICUBIC, fillcolor=255, center=(26 * SS, 70 * SS))
+    img.paste(ImageChops.darker(img, gun), (0, 0))
+    d.rectangle((8 * SS, 76 * SS, 52 * SS, 86 * SS), fill=0)
+    d.arc((34 * SS, 14 * SS, 104 * SS, 110 * SS), 190, 300, fill=0, width=3 * SS)
+    dot(d, 86, 24, 6)
+    line(d, [(60, 86), (90, 86)], width=3 * SS)
+    return img
+
+
+def icon_fire():
+    img, d = canvas()
+    # A flame over a row of gabled houses.
+    flame = [(48, 6), (62, 24), (58, 30), (70, 44), (68, 60), (48, 70), (28, 60), (26, 44), (38, 32), (36, 22)]
+    poly(d, flame)
+    poly(d, [(48, 34), (56, 50), (48, 62), (40, 50)], fill=255)
+    for x in (8, 36, 64):
+        house = [(x, 90), (x, 78), (x + 12, 68), (x + 24, 78), (x + 24, 90)]
+        line(d, house, width=4 * SS)
+    return img
+
+
+def icon_wireless():
+    img, d = canvas()
+    # An aerial mast with waves going out from its head.
+    line(d, [(48, 88), (48, 26)], width=5 * SS)
+    line(d, [(34, 88), (48, 44), (62, 88)], width=4 * SS)
+    line(d, [(40, 70), (56, 70)], width=3 * SS)
+    dot(d, 48, 22, 6)
+    for r in (16, 28):
+        d.arc(((48 - r) * SS, (22 - r) * SS, (48 + r) * SS, (22 + r) * SS), 300, 60, fill=0, width=4 * SS)
+        d.arc(((48 - r) * SS, (22 - r) * SS, (48 + r) * SS, (22 + r) * SS), 120, 240, fill=0, width=4 * SS)
+    return img
+
+
+def icon_atom():
+    img, d = canvas()
+    # A nucleus and three crossed orbits.
+    for angle in (0, 60, 120):
+        orbit = Image.new("L", (S, S), 255)
+        od = ImageDraw.Draw(orbit)
+        od.ellipse((8 * SS, 34 * SS, 88 * SS, 62 * SS), outline=0, width=4 * SS)
+        orbit = orbit.rotate(angle, resample=Image.BICUBIC, fillcolor=255, center=(48 * SS, 48 * SS))
+        img.paste(ImageChops.darker(img, orbit), (0, 0))
+    d = ImageDraw.Draw(img)
+    dot(d, 48, 48, 8)
+    return img
+
+
+def icon_quill():
+    img, d = canvas()
+    # A quill pen over a sealed letter.
+    rrect(d, (10, 46, 70, 86), 4, width=5 * SS)
+    line(d, [(10, 48), (40, 68), (70, 48)], width=4 * SS)
+    dot(d, 40, 70, 7)
+    feather = [(88, 6), (70, 14), (58, 30), (54, 46), (62, 44), (78, 32), (86, 18)]
+    poly(d, feather)
+    line(d, [(86, 10), (46, 60)], width=3 * SS)
+    return img
+
+
+def icon_mosaic():
+    img, d = canvas()
+    # Square tesserae, some dark, making a pattern.
+    pattern = ("#.#.#", ".###.", "##.##", ".###.", "#.#.#")
+    for r in range(5):
+        for c in range(5):
+            x, y = 9 + c * 16, 9 + r * 16
+            fill = 0 if pattern[r][c] == "#" else None
+            rrect(d, (x, y, x + 14, y + 14), 2, width=2 * SS, fill=fill)
+    return img
+
+
+def icon_lamp():
+    img, d = canvas()
+    # A gas street lamp on its post.
+    lantern = [(34, 34), (62, 34), (56, 14), (40, 14)]
+    poly(d, lantern, fill=255)
+    line(d, lantern + [lantern[0]], width=4 * SS)
+    poly(d, [(36, 14), (60, 14), (48, 4)])
+    dot(d, 48, 25, 5)
+    line(d, [(48, 34), (48, 82)], width=5 * SS)
+    line(d, [(36, 46), (60, 46)], width=4 * SS)
+    poly(d, [(36, 88), (60, 88), (54, 80), (42, 80)])
+    for (x1, y1, x2, y2) in ((70, 20, 82, 16), (70, 28, 84, 30), (26, 20, 14, 16), (26, 28, 12, 30)):
+        line(d, [(x1, y1), (x2, y2)], width=3 * SS)
+    return img
+
+
+def icon_four():
+    img, d = canvas()
+    # An upright frame of discs with four in a slanting row.
+    rrect(d, (8, 14, 88, 78), 6)
+    line(d, [(16, 78), (10, 90)], width=5 * SS)
+    line(d, [(80, 78), (86, 90)], width=5 * SS)
+    dark = {(3, 0), (2, 1), (1, 2), (0, 3), (3, 1)}
+    for r in range(4):
+        for c in range(4):
+            x, y = 21 + c * 18, 24 + r * 14.5
+            if (r, c) in dark:
+                dot(d, x, y, 5.5)
+            else:
+                ring(d, x, y, 5.5, width=2 * SS)
+    return img
+
+
+def icon_matchbox():
+    img, d = canvas()
+    # A matchbox tray drawn open, and a game of noughts and crosses on its lid.
+    rrect(d, (8, 30, 70, 88), 4)
+    for v in (29, 49):
+        line(d, [(v, 36), (v, 82)], width=3 * SS)
+        line(d, [(14, v + 10), (64, v + 10)], width=3 * SS)
+    ring(d, 39, 59, 6, width=3 * SS)
+    for cx, cy in ((19, 45), (58, 76)):
+        line(d, [(cx - 5, cy - 5), (cx + 5, cy + 5)], width=3 * SS)
+        line(d, [(cx - 5, cy + 5), (cx + 5, cy - 5)], width=3 * SS)
+    line(d, [(70, 40), (88, 28), (88, 70), (70, 80)], width=4 * SS)
+    for x, y in ((40, 14), (56, 10), (72, 14)):
+        dot(d, x, y, 5)
+    return img
+
+
+def icon_shutbox():
+    img, d = canvas()
+    # A row of hinged number tiles, some laid flat, and a die.
+    rrect(d, (6, 26, 90, 86), 4)
+    for i in range(5):
+        x = 12 + i * 15
+        if i in (1, 3):
+            rrect(d, (x, 44, x + 12, 50), 1, width=2 * SS, fill=0)
+        else:
+            rrect(d, (x, 32, x + 12, 50), 2, width=3 * SS)
+    rrect(d, (36, 58, 60, 82), 5, width=4 * SS)
+    for x, y in ((42, 64), (54, 76), (48, 70)):
+        dot(d, x, y, 3)
+    return img
+
+
+def icon_golf():
+    img, d = canvas()
+    # A flag in the hole on a rise of green, and a ball.
+    line(d, [(40, 84), (40, 10)], width=4 * SS)
+    poly(d, [(40, 10), (74, 22), (40, 34)])
+    d.arc((2 * SS, 70 * SS, 94 * SS, 110 * SS), 190, 350, fill=0, width=5 * SS)
+    d.ellipse((30 * SS, 80 * SS, 50 * SS, 88 * SS), fill=0)
+    ring(d, 70, 70, 7, width=3 * SS, fill=255)
+    return img
+
+
 ICONS = [
     ("ICON_BOOK", icon_book),
     ("ICON_BOOKMARK", icon_bookmark),
@@ -425,6 +634,21 @@ ICONS = [
     ("ICON_FIFTEEN", icon_fifteen),
     ("ICON_CARDS", icon_cards),
     ("ICON_DICE", icon_dice),
+    ("ICON_WAGON", icon_wagon),
+    ("ICON_CAPSULE", icon_capsule),
+    ("ICON_BUBBLE", icon_bubble),
+    ("ICON_BOTTLE", icon_bottle),
+    ("ICON_MORTAR", icon_mortar),
+    ("ICON_FIRE", icon_fire),
+    ("ICON_WIRELESS", icon_wireless),
+    ("ICON_ATOM", icon_atom),
+    ("ICON_QUILL", icon_quill),
+    ("ICON_MOSAIC", icon_mosaic),
+    ("ICON_LAMP", icon_lamp),
+    ("ICON_FOUR", icon_four),
+    ("ICON_MATCHBOX", icon_matchbox),
+    ("ICON_SHUTBOX", icon_shutbox),
+    ("ICON_GOLF", icon_golf),
 ]
 
 

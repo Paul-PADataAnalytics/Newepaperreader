@@ -96,6 +96,10 @@ protected:
     // (one wide button when `other` is empty).
     void endButtons(const std::string& again, int againAction, const std::string& other = "Title",
                     int otherAction = A_TITLE);
+    // One line of a plan: what is ordered on the left, arrow buttons on the
+    // right (four: big step down, down, up, big step up; or two). Their
+    // actions are firstAction, firstAction + 1, ... 92 px tall.
+    void stepper(int y, const std::string& title, const std::string& detail, int firstAction, bool four = true);
     // A pale panel with a headline and a few lines of text; returns its bottom.
     static int card(int y, const std::string& headline, const std::string& body, int bodyLines = 2);
     // Label, bar and percentage on one line.

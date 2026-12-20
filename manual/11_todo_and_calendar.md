@@ -6,7 +6,7 @@ The reader shows your todo list and calendar **without ever going online**. The 
 
 | Source | What the reader gets | Editable on the reader |
 | :--- | :--- | :--- |
-| NootTask (`apps.padanalytics.co.uk`) | Todos, filtered by category | **Notes** (sent back to NootTask) |
+| NootTask (`apps.padanalytics.co.uk`) | Todos and recurring checkbox habits, filtered by category | **Notes, nested checklist items and daily habit checkoffs** (sent back to NootTask) |
 | Google Tasks | Todos from the task lists you pick | No |
 | Google Calendar | Events from the calendars you own and pick (7 days back to 90 days ahead) | No |
 
@@ -29,11 +29,11 @@ The **Todos** tab on the phone lists the same items the reader gets. It is read-
 Every time the phone connects to the reader (tapping Connect, or the automatic reconnect when the app starts), the phone:
 
 1. sets the reader's clock and time zone;
-2. reads any note edits made on the reader and saves them to NootTask;
+2. reads any note edits and checklist changes made on the reader and saves them to NootTask;
 3. fetches NootTask todos and the chosen Google task lists, then sends them to the reader;
 4. fetches the chosen calendars, then sends the events to the reader.
 
-**Sync now** on the Device tab repeats steps 2-4. If the phone is offline, the reader gets the phone's last cached copy. Unsaved note edits stay on the reader until they reach NootTask.
+**Sync now** on the Device tab repeats steps 2-4. If the phone is offline, the reader gets the phone's last cached copy. Pending changes stay on the reader until the companion can send them. Keep the companion open for reliable syncing; it does not restart or reconnect in the background after Android stops it.
 
 ---
 
@@ -45,6 +45,7 @@ Open **Todos** on the home screen.
 - **Show done / Hide done** (top right) shows or hides completed items.
 - Each row shows the due date ("Today", "Tomorrow", "Overdue 4 Nov"), the priority, whether the item has notes, and **edited** when it has a note change that hasn't been sent yet.
 - Tap an item to see its notes. Long notes page with **Prev / Next**.
+- If a NootTask todo contains a list, open the todo and tap **Open checklist**. Tap a row to check or uncheck it. This changes only that entry, not the parent todo. Google Tasks remain read-only.
 
 ### Editing notes (NootTask only)
 
@@ -54,6 +55,14 @@ On a NootTask item, tap **Edit notes**. The notes open in the editor with the on
 - Your change shows straight away and is marked *edited here, sends on next sync*. On the next connection the phone saves it to NootTask, and the marker disappears once the reader has the server's copy.
 - Clearing all the text removes the note from the todo.
 - Notes the phone can't safely save are read-only on the reader: encrypted notes, and notes over 16 KB that had to be shortened for the transfer.
+
+### Daily app
+
+Open **Daily** on the home screen. It lists the NootTask Daily Log habits due today, grouped by category. Tap the checkbox to mark a habit done for the displayed day; tap it again under **Done** to undo it. Tap the name to see notes or any nested checklist. Nested checklist entries belong to the task itself, not to a particular day.
+
+- Use **< Day / Day >** to review the history available on the reader, up to 14 days including today. Future days are not editable.
+- Checkoffs and nested changes work offline. **Not sent yet** means the reader has saved the change and is waiting for the companion. Habit checkoffs sync as date-specific NootTask completion receipts, so today's checkoff doesn't complete the next occurrence.
+- The reader follows NootTask Daily Log's current day matching. Quantity trackers aren't included. Both the reader firmware and the companion must support Daily for it to sync.
 
 ---
 
@@ -115,6 +124,15 @@ The phone uploads two files with the normal `FILE_BEGIN` / data frames / `FILE_E
 - `due` is a local date. `pri`, `notes` and `ro` are optional.
 - Items are already sorted by the phone: by source, list, not-done first, due date, then title.
 
+When `HELLO` also advertises `"checklists"`, the companion adds `"checklists":true` and the first available history day (`"historyFrom":20261023`) to the metadata. It also sends:
+
+```
+{"k":"habit","src":"nt","id":"<noot id>","list":"Home","title":"Water plants","repeat":"weekly","weekdays":18,"monthDay":0,"yearDay":0,"completedDays":[20261105]}
+{"k":"check","id":"<parent noot id>","item":"<list item id>","title":"Buy milk","done":false}
+```
+
+Habit schedules use a weekday bitmask (bit 0 = Sunday), day of month, or `MMDD` for yearly habits. Completion days use `yyyymmdd`. Checklist rows follow their original list order.
+
 `/data/calendar.jsonl`:
 
 ```
@@ -136,6 +154,12 @@ Each save on the reader appends a line to `/data/todo_edits.jsonl`. A later line
 ```
 
 The phone reads the file with `READ_FILE` (base64 chunks, following `next` until `-1`). It saves each todo with `GET /api/noots/:id`, replacing or adding its `note` activity, then `PUT`s the complete activity list. It then sends `TODO_EDITS_DONE` with the highest `seq` it saved. The reader drops those lines and keeps any newer ones. Edits that fail to save stay on the reader for the next sync.
+
+### Checklist changes made on the reader
+
+`READ_FILE` can also read `/data/checklist_changes.jsonl`. A change includes `seq`, `id` (the parent noot), `done` (desired state), and either `item` (the nested list item ID) or `day` (the habit occurrence as `yyyymmdd`). A `{"k":"ack","seq":12}` line preserves the sequence counter across queue cleanup.
+
+The phone applies the latest state per entry or date. It acknowledges the successfully processed prefix with `CHECKLIST_CHANGES_DONE` (`upTo`) only after delivering an updated snapshot. A failed write stays queued for retry; deleted or no-longer-editable items are reported in the companion sync result.
 
 ### On-device storage
 

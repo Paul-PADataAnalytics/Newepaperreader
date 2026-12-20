@@ -78,6 +78,7 @@ static Application* createNumberPlace() { return new NumberPlaceApp(); }
 static Application* createCrevasse() { return new CrevasseApp(); }
 static Application* createKlondike() { return new KlondikeApp(); }
 static Application* createTodo() { return new TodoApp(); }
+static Application* createDaily() { return new TodoApp(true); }
 static Application* createCalendar() { return new CalendarApp(); }
 static Application* createBalloon() { return new BalloonApp(); }
 static Application* createSummit() { return new SummitApp(); }
@@ -119,7 +120,7 @@ constexpr int GRID_Y = 368;
 constexpr int GRID_COLS = 2;
 constexpr int GRID_GAP = 12;
 constexpr int TILE_W = (W - 2 * MARGIN - (GRID_COLS - 1) * GRID_GAP) / GRID_COLS;
-constexpr int TILE_H = 98;
+constexpr int TILE_H = 78;
 
 Rect tileRect(int i) {
     int row = i / GRID_COLS;
@@ -131,7 +132,7 @@ Rect cardRect() { return Rect(MARGIN, CARD_Y, W - 2 * MARGIN, CARD_H); }
 
 // Home grid tiles: apps plus the sleep shortcut.
 constexpr int TILE_SLEEP = -3;
-const int kTiles[] = {APP_READER, APP_BOOKMARKS, APP_TODO, APP_CALENDAR, APP_IMAGES,
+const int kTiles[] = {APP_READER, APP_BOOKMARKS, APP_TODO, APP_DAILY, APP_CALENDAR, APP_IMAGES,
                       APP_FILES, APP_CALCULATOR, APP_GAMES, APP_SETTINGS, TILE_SLEEP};
 constexpr int kTileCount = sizeof(kTiles) / sizeof(kTiles[0]);
 
@@ -185,6 +186,7 @@ void Launcher::init() {
     m_apps[APP_CREVASSE]   = {"Crevasse 1911", "Cross the Antarctic ice", createCrevasse, ICON_GAMES};
     m_apps[APP_KLONDIKE]   = {"Klondike 1897", "Patience in a gold-rush cabin", createKlondike, ICON_GAMES};
     m_apps[APP_TODO]       = {"Todos",      "NootTask and Google Tasks", createTodo, ICON_TODO};
+    m_apps[APP_DAILY]      = {"Daily",      "Recurring NootTask checklist", createDaily, ICON_TODO};
     m_apps[APP_CALENDAR]   = {"Calendar",   "Google Calendar, read-only", createCalendar, ICON_CALENDAR};
     m_apps[APP_BALLOON]    = {"Channel Balloon 1785", "Dover to France by air", createBalloon, ICON_BALLOON};
     m_apps[APP_SUMMIT]     = {"Summit 1924", "Climb Everest before the monsoon", createSummit, ICON_MOUNTAIN};

@@ -25,6 +25,7 @@ class SyncService {
   SyncService._internal();
 
   static const String editsPath = '/data/todo_edits.jsonl';
+  static const String checklistChangesPath = '/data/checklist_changes.jsonl';
   static const Duration _sourceTimeout = Duration(seconds: 60);
 
   final BleService _ble = BleService();
@@ -133,7 +134,8 @@ class SyncService {
         due: t.due,
         pri: t.pri,
         notes: notes.isEmpty ? null : notes,
-        notesEditable: t.notesEditable);
+        notesEditable: t.notesEditable,
+        checklist: t.checklist);
     (cache[kSourceNootTask] as Map<String, dynamic>)['items'] = items.map((t) => t.toJson()).toList();
     await _writeCache('todos.json', cache);
   }
@@ -150,10 +152,10 @@ class SyncService {
     final problems = <String>[];
     final includeCompleted = await _settings.getIncludeCompleted();
 
-    Future<List<TodoItem>?> nootTask() async {
+    Future<NootTaskData?> nootTask() async {
       if (!await _nootTask.isLoggedIn()) return null;
       try {
-        return await _nootTask.fetchTodos().timeout(_sourceTimeout);
+        return await _nootTask.fetchData().timeout(_sourceTimeout);
       } catch (e) {
         problems.add('NootTask: ${_describe(e)} (using cached)');
         return null;
@@ -179,16 +181,21 @@ class SyncService {
       }
     }
 
-    final results = await Future.wait([nootTask(), google()]);
+    final (noots, googleItems) = await (nootTask(), google()).wait;
     final now = DateTime.now().millisecondsSinceEpoch;
     final cache = await _readCache('todos.json');
-    var changed = false;
-    for (final (src, items) in [(kSourceNootTask, results[0]), (kSourceGoogleTasks, results[1])]) {
-      if (items == null) continue;
-      cache[src] = {'fetched': now, 'items': items.map((t) => t.toJson()).toList()};
-      changed = true;
+    if (noots != null) {
+      cache[kSourceNootTask] = {
+        'fetched': now,
+        'items': noots.todos.map((t) => t.toJson()).toList(),
+        'habits': noots.habits.map((h) => h.toJson()).toList(),
+        'historyFrom': noots.historyFrom,
+      };
     }
-    if (changed) await _writeCache('todos.json', cache);
+    if (googleItems != null) {
+      cache[kSourceGoogleTasks] = {'fetched': now, 'items': googleItems.map((t) => t.toJson()).toList()};
+    }
+    if (noots != null || googleItems != null) await _writeCache('todos.json', cache);
     return problems;
   }
 
@@ -261,6 +268,16 @@ class SyncService {
       final ts = DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
       if (doTodos) {
+        final doChecklists = info?.supports('checklists') ?? false;
+        var checklistAck = 0;
+        if (doChecklists) {
+          status.value = 'Sending checklist changes to NootTask...';
+          try {
+            checklistAck = await _pushChecklistChanges(parts);
+          } catch (e) {
+            parts.add('Checklist changes pending: ${_describe(e)}');
+          }
+        }
         status.value = 'Reading note edits from the device...';
         try {
           final m = await _pushDeviceEdits();
@@ -270,14 +287,32 @@ class SyncService {
         }
 
         status.value = 'Fetching todos...';
-        parts.addAll(await refreshTodos());
+        // A refresh started by the Todos screen may predate the queued writes.
+        if (checklistAck > 0) await _todoRefresh;
+        final problems = await refreshTodos();
+        parts.addAll(problems);
         final todos = await visibleTodos();
+        final noots = (await _readCache('todos.json'))[kSourceNootTask] as Map<String, dynamic>?;
+        final excluded = await _settings.getExcludedCategoryIds();
+        final habits = (noots?['habits'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(DailyHabit.fromJson)
+            .where((h) => !excluded.contains(h.task.listId))
+            .toList();
+        final historyFrom = noots?['historyFrom'] as int?;
         status.value = 'Sending ${todos.length} todos...';
         try {
-          await _upload('todos.jsonl', buildTodosJsonl(todos, ts));
+          await _upload('todos.jsonl', buildTodosJsonl(todos, ts,
+              habits: doChecklists ? habits : null, historyFrom: historyFrom));
           parts.add('${todos.length} todos');
+          if (doChecklists) parts.add('${habits.length} daily habits');
+          if (checklistAck > 0 && !problems.any((p) => p.startsWith('NootTask:')) &&
+              await _nootTask.isLoggedIn()) {
+            final response = await _ble.request({'t': 'CHECKLIST_CHANGES_DONE', 'upTo': checklistAck});
+            if (response['ok'] != true) throw DeviceException('${response['error'] ?? 'Could not acknowledge changes'}');
+          }
         } catch (e) {
-          parts.add('Todo upload failed: ${_describe(e)}');
+          parts.add('Todo sync: ${_describe(e)}');
         }
       }
 
@@ -307,6 +342,34 @@ class SyncService {
       status.value = message;
       running.value = false;
     }
+  }
+
+  Future<int> _pushChecklistChanges(List<String> parts) async {
+    final bytes = await _ble.readDeviceFile(checklistChangesPath);
+    final changes = parseChecklistChanges(utf8.decode(bytes));
+    if (changes.isEmpty) return 0;
+    if (!await _nootTask.isLoggedIn()) throw NootTaskAuthException();
+    var upTo = 0;
+    for (final change in changes) {
+      try {
+        if (change.item case final item?) {
+          await _nootTask.setChecklistItem(change.id, item, change.done);
+        } else if (change.day case final day?) {
+          await _nootTask.setHabitDone(change.id, day, change.done);
+        } else {
+          throw const FormatException('Checklist change has no item or date');
+        }
+      } on NootTaskNotFoundException catch (e) {
+        parts.add('Checklist change discarded: $e');
+      } on NootTaskChecklistUnavailable catch (e) {
+        parts.add('Checklist change discarded: $e');
+      } catch (e) {
+        parts.add('Checklist changes pending: ${_describe(e)}');
+        break;
+      }
+      upTo = change.seq;
+    }
+    return upTo;
   }
 
   /// Pushes note edits made on the device to NootTask and acknowledges them.

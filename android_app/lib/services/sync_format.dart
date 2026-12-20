@@ -109,16 +109,90 @@ Map<String, dynamic> todoWireJson(TodoItem t) {
 }
 
 /// Contents of /data/todos.jsonl. [ts] is unix seconds of the sync.
-String buildTodosJsonl(Iterable<TodoItem> items, int ts) {
+String buildTodosJsonl(Iterable<TodoItem> items, int ts, {Iterable<DailyHabit>? habits, int? historyFrom}) {
+  final todos = sortTodos(items);
+  final daily = habits?.toList();
   final b = StringBuffer()
-    ..write(jsonEncode({'k': 'meta', 'v': 1, 'ts': ts}))
+    ..write(jsonEncode({
+      'k': 'meta', 'v': 1, 'ts': ts,
+      if (daily != null) 'checklists': true,
+      if (daily != null && historyFrom != null) 'historyFrom': historyFrom,
+    }))
     ..write('\n');
-  for (final t in sortTodos(items)) {
+  for (final t in todos) {
     b
       ..write(jsonEncode(todoWireJson(t)))
       ..write('\n');
   }
+  if (daily != null) {
+    final byId = {for (final h in daily) h.task.id: h};
+    for (final t in sortTodos(daily.map((h) => h.task))) {
+      final h = byId[t.id]!;
+      final row = todoWireJson(t)
+        ..['k'] = 'habit'
+        ..remove('due');
+      row.addAll({
+        'repeat': h.frequency,
+        'weekdays': h.weekdays,
+        'monthDay': h.monthDay,
+        'yearDay': h.yearDay,
+        'completedDays': h.completedDays,
+      });
+      _fitLine(row, const ['notes', 'title', 'list']);
+      if (row['notes'] != t.notes && t.notes != null) {
+        row['ro'] = true;
+        _fitLine(row, const ['notes', 'title', 'list']);
+      }
+      b.writeln(jsonEncode(row));
+    }
+    for (final t in [...todos, ...daily.map((h) => h.task)]) {
+      if (t.src != kSourceNootTask) continue;
+      for (final item in t.checklist) {
+        b.writeln(jsonEncode(_fitLine({
+          'k': 'check', 'id': t.id, 'item': item.id,
+          'title': item.title, 'done': item.checked,
+        }, const ['title'])));
+      }
+    }
+  }
   return b.toString();
+}
+
+typedef ChecklistChange = ({int seq, String id, String? item, int? day, bool done});
+
+/// Latest desired state per checklist item or habit occurrence, in queue order.
+List<ChecklistChange> parseChecklistChanges(String content) {
+  final latest = <(String, String?, int?), ChecklistChange>{};
+  var lastSeq = 0;
+  for (final line in const LineSplitter().convert(content)) {
+    if (line.isEmpty) continue;
+    final row = jsonDecode(line);
+    if (row is! Map<String, dynamic>) throw const FormatException('Invalid checklist queue');
+    final seq = row['seq'];
+    if (seq is! int || seq <= lastSeq) throw const FormatException('Invalid checklist sequence');
+    lastSeq = seq;
+    if (row['k'] == 'ack') continue;
+    final id = row['id'];
+    final item = row['item'];
+    final day = row['day'];
+    final done = row['done'];
+    if (id is! String || id.isEmpty || done is! bool ||
+        !(item is String && item.isNotEmpty && day == null ||
+            item == null && day is int && _validDayKey(day))) {
+      throw const FormatException('Invalid checklist change');
+    }
+    final itemId = item as String?;
+    final dayKey = day as int?;
+    latest[(id, itemId, dayKey)] = (seq: seq, id: id, item: itemId, day: dayKey, done: done);
+  }
+  return latest.values.toList()..sort((a, b) => a.seq.compareTo(b.seq));
+}
+
+bool _validDayKey(int key) {
+  final year = key ~/ 10000;
+  if (year < 1970 || year > 9999) return false;
+  final date = DateTime(year, key ~/ 100 % 100, key % 100);
+  return date.year * 10000 + date.month * 100 + date.day == key;
 }
 
 /// Events sorted by start (all-day at local midnight of `day`).

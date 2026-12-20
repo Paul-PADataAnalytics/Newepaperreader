@@ -14,6 +14,7 @@
 #include <ctime>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace SyncStore {
@@ -61,6 +62,15 @@ struct TodoDetail {
     bool editable() const { return src == "nt" && !readOnly; }
 };
 
+struct ChecklistItem {
+    std::string id;
+    std::string title;
+    bool done = false;
+    bool pending = false;
+};
+
+bool habitDue(const std::string& frequency, int weekdays, int monthDay, int yearDay, int day);
+
 class TodoStore {
 public:
     TodoStore() = default;
@@ -74,6 +84,14 @@ public:
     size_t size() const { return m_items.size(); }
     bool done(size_t i) const { return m_items[i].done; }
     bool google(size_t i) const { return m_items[i].google; }
+    bool habit(size_t i) const { return m_items[i].habit; }
+    bool habitDueOn(size_t i, int day) const;
+    ChecklistItem habitState(size_t i, int day) const;
+    std::vector<ChecklistItem> checklist(size_t i) const;
+    bool hasChecklist(size_t i) const;
+    bool saveCheck(size_t i, const std::string& item, int day, bool done);
+    int historyFrom() const { return m_historyFrom; }
+    bool supportsChecklists() const { return m_checklists; }
     // Cheap fields for list rows.
     std::string title(size_t i) const { return field(i, "title"); }
     std::string list(size_t i) const { return field(i, "list"); }
@@ -92,11 +110,17 @@ private:
         uint32_t len;
         bool done;
         bool google;
+        bool habit;
     };
     char* m_buf = nullptr;
     size_t m_len = 0;
     std::vector<Item> m_items;
     std::map<std::string, std::string> m_edits; // "src:id" -> notes
+    using CheckKey = std::tuple<std::string, std::string, int>; // noot, checklist item, occurrence date
+    std::map<CheckKey, bool> m_changes;
+    std::map<std::string, std::vector<std::pair<uint32_t, uint32_t>>> m_checkRows;
+    int m_historyFrom = 0;
+    bool m_checklists = false;
     uint32_t m_syncedAt = 0;
     void release();
     std::string field(size_t i, const char* key) const;
@@ -109,6 +133,9 @@ int dropTodoEditsUpTo(uint32_t upTo);
 std::map<std::string, std::string> loadTodoEdits();
 // SD-root path of the edits file the phone may read.
 const char* todoEditsPath();
+const char* checklistChangesPath();
+bool readChecklistChanges(std::string& out);
+bool dropChecklistChangesUpTo(uint32_t upTo);
 // Reads a whole (small) file by SD-root path; false when missing.
 bool readSmallFile(const char* sdPath, std::string& out);
 

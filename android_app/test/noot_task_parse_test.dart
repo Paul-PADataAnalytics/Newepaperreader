@@ -1,6 +1,11 @@
+import 'dart:convert';
+
 import 'package:android_app/models/sync_models.dart';
 import 'package:android_app/services/noot_task_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Map<String, dynamic> act(String type, Map<String, dynamic> props) =>
     {'activityType': type, 'properties': props, 'version': '1.0.0'};
@@ -9,6 +14,9 @@ Map<String, dynamic> noot(String id, List<Map<String, dynamic>> activities, {boo
     {'id': id, 'activities': activities, 'deleted': deleted, 'version': 1};
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({'noottask_access_token': 'test-token'}));
+
   final noots = [
     noot('parent-1', [act('parent-category', {'name': 'Pets', 'colour': '0xFF4CAF50'})]),
     noot('cat-fish', [act('category-definition', {'name': 'Fish', 'colour': '0xFF9C27B0', 'parent': 'parent-1'})]),
@@ -76,6 +84,134 @@ void main() {
     final cats = parseNootTaskData(noots).categories;
     expect(cats.map((c) => c.name).toList(), ['Pets / Fish', 'Work', 'Uncategorised']);
     expect(cats.map((c) => c.id).toList(), ['cat-fish', 'cat-work', kUncategorisedId]);
+  });
+
+  test('parses checkbox habits with date-specific receipts, not trackables', () {
+    final date = DateTime(2026, 11, 5);
+    final schedule = act('schedule', {
+      'recurrence': {'frequency': 'weekly', 'daysOfWeek': [4, 7]},
+    });
+    final title = act('title', {'title': 'Water plants'});
+    final completion = act('completion', {'completed': false});
+    Map<String, dynamic> receipt(String id, String date, {bool deleted = false}) => noot(
+        id, [act('completion_receipt', {'nootId': 'habit', 'completedAt': date})],
+        deleted: deleted);
+    final data = parseNootTaskData([
+      ...noots,
+      noot('habit', [title, schedule, completion, act('category-assignment', {'categoryNootId': 'cat-work'})]),
+      noot('both', [title, schedule, completion, act('todo', {})]),
+      noot('quantity', [title, schedule, completion, act('trackable', {'target': 5})]),
+      receipt('r1', '2026-11-05T09:00:00'),
+      receipt('r2', '2026-11-05T15:00:00'),
+      receipt('r3', '2026-11-04T09:00:00', deleted: true),
+      receipt('r4', '2026-10-01T09:00:00'),
+    ], now: date);
+    expect(data.todos.map((t) => t.id), ['t1', 't2', 't3']);
+    expect(data.habits.map((h) => h.task.id), ['habit', 'both']);
+    final habit = data.habits.first;
+    expect(habit.task.list, 'Work');
+    expect(habit.weekdays, (1 << 4) | 1);
+    expect(habit.completedDays, [20261105]);
+    expect(data.historyFrom, 20261023);
+  });
+
+  test('changes a nested item by id without changing text, order or siblings', () {
+    final first = {'id': 'a', 'value': 'Buy milk', 'checked': false, 'order': 2};
+    final second = {'id': 'b', 'value': 'Buy milk', 'checked': true, 'order': 3};
+    final activities = [
+      act('todo', {'title': 'Groceries'}),
+      act('list', {'items': [second, first]}),
+    ];
+    final todo = parseNootTaskData([noot('t', activities)]).todos.single;
+    expect(todo.checklist.map((i) => i.id), ['a', 'b']);
+    expect(TodoItem.fromJson(todo.toJson()).checklist.first.checked, isFalse);
+    expect(checklistWithState(activities, 'a', true), [second, {...first, 'checked': true}]);
+    expect(first['checked'], isFalse);
+    expect(checklistWithState(activities, 'missing', true), isNull);
+    expect(checklistWithState([act('list', {'encrypted': true, 'items': [first]})], 'a', true), isNull);
+  });
+
+  test('keeps recurring todos in Todos when they cannot appear in Daily', () {
+    final data = parseNootTaskData([
+      noot('legacy', [
+        act('todo', {'title': 'Weekly legacy todo'}),
+        act('schedule', {'recurrence': {'frequency': 'weekly', 'daysOfWeek': [4]}}),
+      ]),
+      noot('unsupported', [
+        act('title', {'title': 'Unsupported recurrence'}),
+        act('todo', {'priority': 'high'}),
+        act('completion', {'completed': false}),
+        act('schedule', {'recurrence': {'frequency': 'custom'}}),
+      ]),
+    ]);
+    expect(data.todos.map((t) => t.id), ['legacy', 'unsupported']);
+    expect(data.habits, isEmpty);
+  });
+
+  test('checklist write-back accepts a wrapped noot and patches only the selected entry', () async {
+    final first = {'id': 'a', 'value': 'Milk', 'checked': false, 'order': 0};
+    final second = {'id': 'b', 'value': 'Eggs', 'checked': false, 'order': 1};
+    final requests = <String>[];
+    final client = MockClient((r) async {
+      requests.add('${r.method} ${r.url.path}');
+      if (r.method == 'GET') {
+        return http.Response(jsonEncode({
+          'noot': noot('shop', [
+            act('todo', {'title': 'Shop'}),
+            act('list', {'items': [first, second], 'ordered': true}),
+          ]),
+        }), 200);
+      }
+      expect(jsonDecode(r.body), {
+        'properties': {'items': [first, {...second, 'checked': true}]},
+      });
+      return http.Response('{}', 200);
+    });
+    addTearDown(client.close);
+    await NootTaskService.withClient(client).setChecklistItem('shop', 'b', true);
+    expect(requests, ['GET /api/noots/shop', 'PATCH /api/noots/shop/activities/list']);
+  });
+
+  test('habit write-back creates, deduplicates and removes a receipt on the selected date', () async {
+    const day = 20261105;
+    Map<String, dynamic>? receipt;
+    final writes = <String>[];
+    final client = MockClient((r) async {
+      final path = r.url.path;
+      if (r.method == 'GET' && path == '/api/noots') {
+        expect(r.url.queryParameters['activityType'], 'completion_receipt');
+        final existing = receipt;
+        return http.Response(jsonEncode({'noots': [if (existing != null) existing]}), 200);
+      }
+      if (r.method == 'GET' && path == '/api/noots/habit') {
+        return http.Response(jsonEncode({
+          'noot': noot('habit', [
+            act('title', {'title': 'Water plants'}),
+            act('schedule', {'recurrence': {'frequency': 'daily'}}),
+            act('completion', {'completed': false}),
+          ]),
+        }), 200);
+      }
+      writes.add('${r.method} $path');
+      if (r.method == 'POST') {
+        final activity = act('completion_receipt', {
+          'nootId': 'habit', 'completedAt': '2026-11-05T12:00:00.000',
+        });
+        expect(jsonDecode(r.body), {'activities': [activity]});
+        receipt = noot('receipt', [activity]);
+        return http.Response('{}', 201);
+      }
+      expect(r.method, 'DELETE');
+      receipt = null;
+      return http.Response('', 204);
+    });
+    addTearDown(client.close);
+    final service = NootTaskService.withClient(client);
+    await service.setHabitDone('habit', day, true);
+    await service.setHabitDone('habit', day, true);
+    await service.setHabitDone('habit', day, false);
+    await service.setHabitDone('habit', day, false);
+    expect(writes, ['POST /api/noots', 'DELETE /api/noots/receipt']);
   });
 
   test('activitiesWithNotes replaces or appends the note activity', () {

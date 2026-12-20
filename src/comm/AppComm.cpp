@@ -404,6 +404,7 @@ void handleJson(const std::string& msg) {
         r["lastSleep"] = PowerManager::lastSleepSummary();
         JsonArray features = r["features"].to<JsonArray>();
         features.add("todos");
+        features.add("checklists");
         features.add("calendar");
 #ifndef NATIVE_TESTING
         r["free"] = (double)(SD.totalBytes() - SD.usedBytes());
@@ -626,12 +627,13 @@ void handleJson(const std::string& msg) {
     } else if (type == "READ_FILE") {
         std::string path = doc["path"] | "";
         int off = doc["off"] | 0;
-        if (path != SyncStore::todoEditsPath() || off < 0) {
+        if ((path != SyncStore::todoEditsPath() && path != SyncStore::checklistChangesPath()) || off < 0) {
             respondError("FILE_CHUNK", rid, "File not readable");
             return;
         }
         std::string data;
-        SyncStore::readSmallFile(path.c_str(), data);
+        if (path == SyncStore::checklistChangesPath()) SyncStore::readChecklistChanges(data);
+        else SyncStore::readSmallFile(path.c_str(), data);
         size_t start = (size_t)off < data.size() ? (size_t)off : data.size();
         size_t n = data.size() - start < READ_CHUNK ? data.size() - start : READ_CHUNK;
         JsonDocument r;
@@ -642,6 +644,17 @@ void handleJson(const std::string& msg) {
         r["off"] = (uint32_t)start;
         r["data"] = base64((const uint8_t*)data.data() + start, n);
         r["next"] = start + n < data.size() ? (int)(start + n) : -1;
+        respond(r);
+    } else if (type == "CHECKLIST_CHANGES_DONE") {
+        if (!SyncStore::dropChecklistChangesUpTo(doc["upTo"] | 0u)) {
+            respondError("CHECKLIST_CHANGES_DONE", rid, "Could not acknowledge checklist changes");
+            return;
+        }
+        SyncStore::bumpTodos();
+        JsonDocument r;
+        r["t"] = "CHECKLIST_CHANGES_DONE";
+        r["rid"] = rid;
+        r["ok"] = true;
         respond(r);
     } else if (type == "TODO_EDITS_DONE") {
         uint32_t upTo = doc["upTo"] | 0u;

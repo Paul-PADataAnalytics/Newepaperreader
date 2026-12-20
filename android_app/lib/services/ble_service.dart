@@ -436,7 +436,7 @@ class BleService {
     return books;
   }
 
-  /// Reads a whole file from the device (only /data/todo_edits.jsonl is allowed).
+  /// Reads a whole edit or checklist queue from the device.
   Future<Uint8List> readDeviceFile(String path) async {
     final out = BytesBuilder(copy: false);
     int off = 0;

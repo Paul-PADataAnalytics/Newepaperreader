@@ -50,6 +50,7 @@ enum AppId {
     APP_MENACE,
     APP_SHUTBOX,
     APP_NINEHOLES,
+    APP_DAILY,
     APP_COUNT
 };
 

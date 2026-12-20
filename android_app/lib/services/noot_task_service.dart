@@ -30,14 +30,20 @@ class NootTaskEncryptedException extends NootTaskException {
   NootTaskEncryptedException() : super('Notes are encrypted');
 }
 
+class NootTaskChecklistUnavailable extends NootTaskException {
+  NootTaskChecklistUnavailable(super.message);
+}
+
 /// Todos plus categories derived from one listing of the user's noots.
 class NootTaskData {
   final List<TodoItem> todos;
+  final List<DailyHabit> habits;
+  final int historyFrom;
 
   /// All categories (sorted), followed by "Uncategorised".
   final List<NootCategory> categories;
 
-  const NootTaskData(this.todos, this.categories);
+  const NootTaskData(this.todos, this.categories, this.habits, this.historyFrom);
 }
 
 const _priorities = {'low', 'medium', 'high'};
@@ -62,8 +68,26 @@ Map<String, dynamic>? _props(List<Map<String, dynamic>> acts, String type) {
 
 String _str(dynamic v) => v is String ? v.trim() : '';
 
+String _nootId(String id) => '/api/noots/${Uri.encodeComponent(id)}';
+
+List<Map<String, dynamic>> _listItems(Map<String, dynamic>? list) =>
+    (list?['items'] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>().toList();
+
+int _itemOrder(Map<String, dynamic> item) => item['order'] is int ? item['order'] as int : 0;
+
+int _dayKey(DateTime date) => date.year * 10000 + date.month * 100 + date.day;
+
+/// Receipts follow Daily Log's calendar date, not the date of sync.
+(String, int)? _receiptKey(Map<String, dynamic> noot) {
+  if (noot['deleted'] == true) return null;
+  final receipt = _props(_activities(noot), 'completion_receipt');
+  final id = _str(receipt?['nootId']);
+  final date = DateTime.tryParse(_str(receipt?['completedAt']));
+  return id.isEmpty || date == null ? null : (id, _dayKey(date));
+}
+
 /// Turns the noots returned by `GET /api/noots` into todos and categories.
-NootTaskData parseNootTaskData(List<Map<String, dynamic>> noots) {
+NootTaskData parseNootTaskData(List<Map<String, dynamic>> noots, {DateTime? now}) {
   final live = noots.where((n) => n['deleted'] != true && n['id'] is String).toList();
 
   final parentNames = <String, String>{};
@@ -83,28 +107,42 @@ NootTaskData parseNootTaskData(List<Map<String, dynamic>> noots) {
   }
 
   final todos = <TodoItem>[];
+  final habits = <DailyHabit>[];
+  final date = now ?? DateTime.now();
+  final oldest = _dayKey(DateTime(date.year, date.month, date.day - 13));
+  final receipts = <String, Set<int>>{};
+  for (final noot in live) {
+    final key = _receiptKey(noot);
+    if (key != null && key.$2 >= oldest && key.$2 <= _dayKey(date)) {
+      (receipts[key.$1] ??= {}).add(key.$2);
+    }
+  }
   for (final n in live) {
     final acts = _activities(n);
     final todo = _props(acts, 'todo');
-    if (todo == null) continue;
+    final schedule = _props(acts, 'schedule');
+    final recurrence = schedule?['recurrence'];
+    final completion = _props(acts, 'completion');
+    final titleProps = _props(acts, 'title');
+    final rule = recurrence is Map<String, dynamic> ? recurrence : null;
+    final frequency = _str(rule?['frequency']);
+    final habit = const {'daily', 'weekly', 'monthly', 'yearly'}.contains(frequency) &&
+        titleProps != null && completion != null &&
+        !acts.any((a) => a['activityType'] == 'trackable');
+    if (!habit && todo == null) continue;
 
-    var title = _str(_props(acts, 'title')?['title']);
-    if (title.isEmpty) title = _str(todo['title']);
+    var title = _str(titleProps?['title']);
+    if (title.isEmpty) title = _str(todo?['title']);
     if (title.isEmpty) title = '(untitled)';
 
-    final completion = _props(acts, 'completion');
     final done = (completion != null && completion['completed'] is bool)
         ? completion['completed'] as bool
-        : todo['completed'] == true;
+        : todo?['completed'] == true;
 
-    final priRaw = _str(todo['priority']).toLowerCase();
+    final priRaw = _str(todo?['priority']).toLowerCase();
 
-    String? due;
-    final start = _str(_props(acts, 'schedule')?['startTime']);
-    if (start.isNotEmpty) {
-      final dt = DateTime.tryParse(start);
-      if (dt != null) due = formatLocalDate(dt);
-    }
+    final start = DateTime.tryParse(_str(schedule?['startTime']));
+    final due = start == null ? null : formatLocalDate(start);
 
     final hasEncryptedNote = acts.any((a) => a['activityType'] == 'note' && _isEncrypted(a));
     final note = _props(acts, 'note');
@@ -125,7 +163,14 @@ NootTaskData parseNootTaskData(List<Map<String, dynamic>> noots) {
       }
     }
 
-    todos.add(TodoItem(
+    final orderedItems = _listItems(_props(acts, 'list'))
+      ..sort((a, b) => _itemOrder(a).compareTo(_itemOrder(b)));
+    final checklist = orderedItems
+        .where((i) => i['id'] is String && _str(i['id']).isNotEmpty && i['value'] is String)
+        .map((i) => ChecklistItem(i['id'] as String, i['value'] as String, i['checked'] == true))
+        .toList();
+
+    final task = TodoItem(
       src: kSourceNootTask,
       id: n['id'] as String,
       list: categoryName,
@@ -136,13 +181,37 @@ NootTaskData parseNootTaskData(List<Map<String, dynamic>> noots) {
       pri: _priorities.contains(priRaw) ? priRaw : null,
       notes: notes,
       notesEditable: !hasEncryptedNote,
-    ));
+      checklist: checklist,
+    );
+    if (habit && rule != null) {
+      var weekdays = 0;
+      final days = rule['daysOfWeek'];
+      if (days is List) {
+        for (final day in days.whereType<int>().where((d) => d >= 1 && d <= 7)) {
+          weekdays |= 1 << (day % 7);
+        }
+      }
+      habits.add(DailyHabit(task, frequency, weekdays,
+          rule['dayOfMonth'] is int ? rule['dayOfMonth'] as int : 0,
+          start == null ? 0 : start.month * 100 + start.day,
+          receipts[task.id]?.toList() ?? const []));
+    } else {
+      todos.add(task);
+    }
   }
 
   final categories = categoryNames.entries.map((e) => NootCategory(e.key, e.value)).toList()
     ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   categories.add(const NootCategory(kUncategorisedId, kUncategorisedName));
-  return NootTaskData(todos, categories);
+  return NootTaskData(todos, categories, habits, oldest);
+}
+
+/// Updates just the selected item while preserving the rest of the list.
+List<Map<String, dynamic>>? checklistWithState(
+    List<Map<String, dynamic>> activities, String itemId, bool checked) {
+  final items = _listItems(_props(activities, 'list'));
+  if (!items.any((i) => i['id'] == itemId)) return null;
+  return items.map((i) => i['id'] == itemId ? {...i, 'checked': checked} : i).toList();
 }
 
 /// Returns a copy of [activities] with the note content set to [text]
@@ -182,9 +251,10 @@ List<Map<String, dynamic>> activitiesWithNotes(List<Map<String, dynamic>> activi
 
 /// Client for the NootTask REST API (login, todos, note updates).
 class NootTaskService {
-  static final NootTaskService _instance = NootTaskService._internal();
+  static final NootTaskService _instance = NootTaskService.withClient(http.Client());
   factory NootTaskService() => _instance;
-  NootTaskService._internal();
+  @visibleForTesting
+  NootTaskService.withClient(this._client);
 
   static const String _kUser = 'noottask_username';
   static const String _kAccess = 'noottask_access_token';
@@ -192,7 +262,7 @@ class NootTaskService {
   static const Duration timeout = Duration(seconds: 20);
   static const int _pageSize = 200;
 
-  final http.Client _client = http.Client();
+  final http.Client _client;
   Future<String>? _refreshing;
 
   /// Username of the stored login, or null when logged out.
@@ -302,10 +372,13 @@ class NootTaskService {
   }
 
   /// Every (non-deleted) noot of the user.
-  Future<List<Map<String, dynamic>>> fetchNoots() async {
+  Future<List<Map<String, dynamic>>> fetchNoots({String? activityType}) async {
     final all = <Map<String, dynamic>>[];
     for (var offset = 0;; offset += _pageSize) {
-      final r = await _send('GET', await _uri('/api/noots', {'limit': '$_pageSize', 'offset': '$offset'}));
+      final r = await _send('GET', await _uri('/api/noots', {
+        'limit': '$_pageSize', 'offset': '$offset',
+        if (activityType != null) 'activityType': activityType,
+      }));
       if (r.statusCode != 200) throw NootTaskException(_errorFrom(r, 'Could not load todos'));
       final page = ((jsonDecode(r.body) as Map<String, dynamic>)['noots'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
@@ -322,17 +395,65 @@ class NootTaskService {
 
   Future<List<NootCategory>> fetchCategories() async => (await fetchData()).categories;
 
-  /// Replaces the notes of todo [id] with [text].
-  Future<void> updateNotes(String id, String text) async {
-    final path = '/api/noots/${Uri.encodeComponent(id)}';
-    final r = await _send('GET', await _uri(path));
+  Future<Map<String, dynamic>> _fetchNoot(String id) async {
+    final r = await _send('GET', await _uri(_nootId(id)));
     if (r.statusCode == 404) throw NootTaskNotFoundException(id);
     if (r.statusCode != 200) throw NootTaskException(_errorFrom(r, 'Could not load noot'));
-    var j = jsonDecode(r.body) as Map<String, dynamic>;
-    if (j['noot'] is Map<String, dynamic>) j = j['noot'] as Map<String, dynamic>;
-    if (j['deleted'] == true) throw NootTaskNotFoundException(id);
-    final activities = activitiesWithNotes(_activities(j), text);
-    final put = await _send('PUT', await _uri(path), body: {'id': id, 'activities': activities});
+    final body = jsonDecode(r.body) as Map<String, dynamic>;
+    final wrapped = body['noot'];
+    final noot = wrapped is Map<String, dynamic> ? wrapped : body;
+    if (noot['deleted'] == true) throw NootTaskNotFoundException(id);
+    if (noot['activities'] is! List) throw const FormatException('Noot response is missing activities');
+    return noot;
+  }
+
+  Future<void> setChecklistItem(String id, String itemId, bool checked) async {
+    final path = _nootId(id);
+    final activities = _activities(await _fetchNoot(id));
+    final lists = activities.where((a) => a['activityType'] == 'list');
+    if (lists.isEmpty || _isEncrypted(lists.first)) {
+      throw NootTaskChecklistUnavailable('Checklist is missing or encrypted');
+    }
+    final items = checklistWithState(activities, itemId, checked);
+    if (items == null) throw NootTaskChecklistUnavailable('Checklist item no longer exists');
+    final patch = await _send('PATCH', await _uri('$path/activities/list'), body: {
+      'properties': {'items': items},
+    });
+    if (patch.statusCode != 200) throw NootTaskException(_errorFrom(patch, 'Could not save checklist'));
+  }
+
+  Future<void> setHabitDone(String id, int day, bool done) async {
+    final receipts = await fetchNoots(activityType: 'completion_receipt');
+    final matches = receipts.where((n) => _receiptKey(n) == (id, day));
+    if (done) {
+      if (matches.isNotEmpty) return;
+      final noot = await _fetchNoot(id);
+      if (parseNootTaskData([noot]).habits.isEmpty) {
+        throw NootTaskChecklistUnavailable('Noot is no longer a recurring habit');
+      }
+      final date = DateTime(day ~/ 10000, day ~/ 100 % 100, day % 100, 12);
+      final r = await _send('POST', await _uri('/api/noots'), body: {
+        'activities': [{
+          'activityType': 'completion_receipt',
+          'properties': {'nootId': id, 'completedAt': date.toIso8601String()},
+          'version': '1.0.0',
+        }],
+      });
+      if (r.statusCode != 201) throw NootTaskException(_errorFrom(r, 'Could not complete habit'));
+    } else {
+      for (final receipt in matches) {
+        final r = await _send('DELETE', await _uri(_nootId(receipt['id'] as String)));
+        if (r.statusCode != 204 && r.statusCode != 404) {
+          throw NootTaskException(_errorFrom(r, 'Could not undo habit completion'));
+        }
+      }
+    }
+  }
+
+  /// Replaces the notes of todo [id] with [text].
+  Future<void> updateNotes(String id, String text) async {
+    final activities = activitiesWithNotes(_activities(await _fetchNoot(id)), text);
+    final put = await _send('PUT', await _uri(_nootId(id)), body: {'id': id, 'activities': activities});
     if (put.statusCode == 404) throw NootTaskNotFoundException(id);
     if (put.statusCode != 200) throw NootTaskException(_errorFrom(put, 'Could not save notes'));
   }

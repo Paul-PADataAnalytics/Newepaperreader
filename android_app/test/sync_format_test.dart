@@ -59,6 +59,41 @@ void main() {
       expect(lines.every((l) => utf8.encode(l).length <= 16384), isTrue);
       expect(utf8.encode(lines[1]).length, greaterThan(15000));
     });
+
+    test('includes habits and nested rows only for checklist-capable firmware', () {
+      const t = TodoItem(src: 'nt', id: 'n', list: 'Home', listId: 'h', title: 'Shop', checklist: [
+        ChecklistItem('milk', 'Buy milk', false),
+      ]);
+      const h = DailyHabit(
+        TodoItem(src: 'nt', id: 'habit', list: 'Home', listId: 'h', title: 'Water plants'),
+        'daily', 0, 0, 0, [20261104],
+      );
+      final legacy = const LineSplitter().convert(buildTodosJsonl([t], 1));
+      expect(legacy.length, 2);
+      final rows = const LineSplitter()
+          .convert(buildTodosJsonl([t], 1, habits: [h], historyFrom: 20261022))
+          .map((line) => jsonDecode(line) as Map<String, dynamic>)
+          .toList();
+      expect(rows.first['historyFrom'], 20261022);
+      expect(rows[2]['k'], 'habit');
+      expect(rows[2]['completedDays'], [20261104]);
+      expect(rows[3], {'k': 'check', 'id': 'n', 'item': 'milk', 'title': 'Buy milk', 'done': false});
+    });
+  });
+
+  test('coalesces repeated changes without combining different dates or nested items', () {
+    final changes = parseChecklistChanges(
+      '{"k":"ack","seq":3}\n'
+      '{"seq":4,"id":"n","day":20261104,"done":true}\n'
+      '{"seq":5,"id":"n","item":"milk","done":true}\n'
+      '{"seq":6,"id":"n","day":20261104,"done":false}\n'
+      '{"seq":7,"id":"n","day":20261105,"done":true}\n',
+    );
+    expect(changes.map((c) => c.seq), [5, 6, 7]);
+    expect(changes.first.item, 'milk');
+    expect(changes[1].done, isFalse);
+    expect(() => parseChecklistChanges('{"seq":1,"id":"n","day":20260230,"done":true}\n'),
+        throwsFormatException);
   });
 
   group('calendar.jsonl', () {

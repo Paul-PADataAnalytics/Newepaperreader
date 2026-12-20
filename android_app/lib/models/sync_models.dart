@@ -9,6 +9,48 @@ const String kSourceGoogleTasks = 'gt';
 const String kUncategorisedId = '_uncategorised';
 const String kUncategorisedName = 'Uncategorised';
 
+class ChecklistItem {
+  final String id;
+  final String title;
+  final bool checked;
+
+  const ChecklistItem(this.id, this.title, this.checked);
+
+  factory ChecklistItem.fromJson(Map<String, dynamic> json) =>
+      ChecklistItem(json['id'] as String, json['title'] as String, json['checked'] == true);
+
+  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'checked': checked};
+}
+
+class DailyHabit {
+  final TodoItem task;
+  final String frequency;
+  final int weekdays; // Bit 0 = Sunday.
+  final int monthDay;
+  final int yearDay; // MMDD.
+  final List<int> completedDays;
+
+  const DailyHabit(this.task, this.frequency, this.weekdays, this.monthDay, this.yearDay, this.completedDays);
+
+  factory DailyHabit.fromJson(Map<String, dynamic> json) => DailyHabit(
+        TodoItem.fromJson(json),
+        json['frequency'] as String,
+        json['weekdays'] as int,
+        json['monthDay'] as int,
+        json['yearDay'] as int,
+        (json['completedDays'] as List).cast<int>(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        ...task.toJson(),
+        'frequency': frequency,
+        'weekdays': weekdays,
+        'monthDay': monthDay,
+        'yearDay': yearDay,
+        'completedDays': completedDays,
+      };
+}
+
 class TodoItem {
   /// [kSourceNootTask] or [kSourceGoogleTasks].
   final String src;
@@ -31,6 +73,7 @@ class TodoItem {
 
   /// False when the notes are encrypted on the server and must not be edited.
   final bool notesEditable;
+  final List<ChecklistItem> checklist;
 
   const TodoItem({
     required this.src,
@@ -43,6 +86,7 @@ class TodoItem {
     this.pri,
     this.notes,
     this.notesEditable = true,
+    this.checklist = const [],
   });
 
   factory TodoItem.fromJson(Map<String, dynamic> json) => TodoItem(
@@ -56,6 +100,10 @@ class TodoItem {
         pri: json['pri'] as String?,
         notes: json['notes'] as String?,
         notesEditable: json['notesEditable'] != false,
+        checklist: (json['checklist'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(ChecklistItem.fromJson)
+            .toList(),
       );
 
   /// Cache representation (not the wire format; see [todoWireJson]).
@@ -70,6 +118,7 @@ class TodoItem {
         if (pri != null) 'pri': pri,
         if (notes != null) 'notes': notes,
         if (!notesEditable) 'notesEditable': false,
+        if (checklist.isNotEmpty) 'checklist': checklist.map((i) => i.toJson()).toList(),
       };
 }
 

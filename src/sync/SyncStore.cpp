@@ -17,6 +17,8 @@ namespace {
 const char* kTodosPath = "/data/todos.jsonl";
 const char* kCalendarPath = "/data/calendar.jsonl";
 const char* kEditsPath = "/data/todo_edits.jsonl";
+const char* kChecksPath = "/data/checklist_changes.jsonl";
+const char* kChecksBackup = "/data/.checklist_changes.bak";
 
 uint32_t s_todosRev = 1;
 uint32_t s_calendarRev = 1;
@@ -191,6 +193,7 @@ std::string stampLabel(uint32_t epoch) {
 // ---------------------------------------------------------------------------
 
 const char* todoEditsPath() { return kEditsPath; }
+const char* checklistChangesPath() { return kChecksPath; }
 
 bool readSmallFile(const char* sdPath, std::string& out) {
     out.clear();
@@ -207,8 +210,7 @@ static bool writeSmallFile(const char* sdPath, const std::string& data) {
     FILE* f = fopen(fsPath(sdPath).c_str(), "wb");
     if (!f) return false;
     bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
-    fclose(f);
-    return ok;
+    return fclose(f) == 0 && ok;
 }
 
 std::map<std::string, PendingTodoEdit> loadTodoEdits() {
@@ -305,6 +307,88 @@ int dropTodoEditsUpTo(uint32_t upTo) {
     return remaining;
 }
 
+bool readChecklistChanges(std::string& out) {
+    return readSmallFile(kChecksPath, out) || readSmallFile(kChecksBackup, out);
+}
+
+static bool replaceChecklistChanges(const std::string& data, bool hadQueue) {
+    const char* temp = "/data/.checklist_changes.part";
+    if (!writeSmallFile(temp, data)) return false;
+    const auto path = fsPath(kChecksPath);
+    const auto backup = fsPath(kChecksBackup);
+    // FAT may not replace a destination on rename. Keep a recoverable copy
+    // until the new queue is in place, even across a power loss.
+    if (hadQueue) {
+        remove(backup.c_str());
+        if (rename(path.c_str(), backup.c_str()) != 0) return false;
+    }
+    if (rename(fsPath(temp).c_str(), path.c_str()) != 0) return false;
+    remove(backup.c_str());
+    return true;
+}
+
+static bool appendChecklistChange(const std::string& id, const std::string& item, int day, bool done) {
+    std::string data;
+    uint32_t seq = 0;
+    const bool hadQueue = readSmallFile(kChecksPath, data);
+    if (!hadQueue) readSmallFile(kChecksBackup, data);
+    forEachLine(data.data(), data.size(), [&](size_t off, size_t len) {
+        JsonDocument doc;
+        if (parseLine(data.data(), off, len, doc)) seq = std::max(seq, doc["seq"] | 0u);
+    });
+    if (seq == UINT32_MAX) return false;
+    JsonDocument doc;
+    doc["seq"] = seq + 1;
+    doc["id"] = id;
+    if (item.empty()) doc["day"] = day;
+    else doc["item"] = item;
+    doc["done"] = done;
+    std::string line;
+    serializeJson(doc, line);
+    if (!data.empty() && data.back() != '\n') data += '\n';
+    data += line;
+    data += '\n';
+    return replaceChecklistChanges(data, hadQueue);
+}
+
+bool dropChecklistChangesUpTo(uint32_t upTo) {
+    if (upTo == 0) return false;
+    std::string data;
+    const bool hadQueue = readSmallFile(kChecksPath, data);
+    if (!hadQueue && !readSmallFile(kChecksBackup, data)) return false;
+    std::string kept = "{\"k\":\"ack\",\"seq\":" + std::to_string(upTo) + "}\n";
+    uint32_t newest = 0;
+    uint32_t previousAck = 0;
+    bool valid = true;
+    forEachLine(data.data(), data.size(), [&](size_t off, size_t len) {
+        JsonDocument doc;
+        if (!parseLine(data.data(), off, len, doc) || !doc["seq"].is<uint32_t>()) {
+            valid = false;
+            return;
+        }
+        uint32_t seq = doc["seq"].as<uint32_t>();
+        newest = std::max(newest, seq);
+        if (std::string(doc["k"] | "") == "ack") previousAck = seq;
+        else if (seq > upTo) {
+            kept.append(data, off, len);
+            kept += '\n';
+        }
+    });
+    if (!valid || upTo > newest) return false;
+    if (upTo <= previousAck) return true;
+    return replaceChecklistChanges(kept, hadQueue);
+}
+
+bool habitDue(const std::string& frequency, int weekdays, int monthDay, int yearDay,
+              int startDay, int day) {
+    if (day <= 0 || (startDay > 0 && day < startDay)) return false;
+    if (frequency == "daily") return true;
+    if (frequency == "weekly") return (weekdays & (1 << weekday(day))) != 0;
+    if (frequency == "monthly") return monthDay == day % 100;
+    if (frequency == "yearly") return yearDay == day % 10000;
+    return false;
+}
+
 // ---------------------------------------------------------------------------
 // Todos
 // ---------------------------------------------------------------------------
@@ -316,12 +400,25 @@ void TodoStore::release() {
     m_buf = nullptr;
     m_len = 0;
     m_items.clear();
+    m_checkRows.clear();
+    m_changes.clear();
+    m_checklists = false;
+    m_historyFrom = 0;
     m_syncedAt = 0;
 }
 
 bool TodoStore::load() {
     release();
     m_edits = loadTodoEdits();
+    std::string changes;
+    if (readChecklistChanges(changes)) {
+        forEachLine(changes.data(), changes.size(), [&](size_t off, size_t len) {
+            JsonDocument doc;
+            if (!parseLine(changes.data(), off, len, doc) || !doc["done"].is<bool>()) return;
+            std::string id = doc["id"] | "";
+            if (!id.empty()) m_changes[{id, doc["item"] | "", doc["day"] | 0}] = doc["done"].as<bool>();
+        });
+    }
     if (!loadFile(kTodosPath, m_buf, m_len)) return false;
     forEachLine(m_buf, m_len, [&](size_t off, size_t len) {
         JsonDocument doc;
@@ -329,16 +426,84 @@ bool TodoStore::load() {
         std::string k = doc["k"] | "";
         if (k == "meta") {
             m_syncedAt = doc["ts"] | 0;
-        } else if (k == "item") {
+            m_checklists = doc["checklists"] | false;
+            m_historyFrom = doc["historyFrom"] | 0;
+        } else if (k == "item" || k == "habit") {
             Item it;
             it.off = (uint32_t)off;
             it.len = (uint32_t)len;
             it.done = doc["done"] | false;
             it.google = std::string(doc["src"] | "") == "gt";
+            it.habit = k == "habit";
             m_items.push_back(it);
+        } else if (k == "check") {
+            m_checkRows[doc["id"] | ""].emplace_back(off, len);
         }
     });
     return !m_items.empty();
+}
+
+bool TodoStore::habitDueOn(size_t i, int day) const {
+    if (i >= m_items.size() || !habit(i)) return false;
+    JsonDocument doc;
+    if (!parseLine(m_buf, m_items[i].off, m_items[i].len, doc)) return false;
+    return habitDue(doc["repeat"] | "", doc["weekdays"] | 0, doc["monthDay"] | 0,
+                    doc["yearDay"] | 0, doc["startDay"] | 0, day);
+}
+
+ChecklistItem TodoStore::habitState(size_t i, int day) const {
+    ChecklistItem item;
+    if (i >= m_items.size() || !habit(i)) return item;
+    JsonDocument doc;
+    if (!parseLine(m_buf, m_items[i].off, m_items[i].len, doc)) return item;
+    item.id = doc["id"] | "";
+    const auto change = m_changes.find({item.id, "", day});
+    if (change != m_changes.end()) {
+        item.done = change->second;
+        item.pending = true;
+    } else {
+        for (int completed : doc["completedDays"].as<JsonArrayConst>()) {
+            if (completed == day) item.done = true;
+        }
+    }
+    return item;
+}
+
+bool TodoStore::hasChecklist(size_t i) const {
+    return i < m_items.size() && !google(i) && m_checkRows.count(field(i, "id")) != 0;
+}
+
+std::vector<ChecklistItem> TodoStore::checklist(size_t i) const {
+    std::vector<ChecklistItem> items;
+    if (i >= m_items.size() || google(i)) return items;
+    const auto id = field(i, "id");
+    const auto rows = m_checkRows.find(id);
+    if (rows == m_checkRows.end()) return items;
+    for (const auto& row : rows->second) {
+        JsonDocument doc;
+        if (!parseLine(m_buf, row.first, row.second, doc)) continue;
+        ChecklistItem item;
+        item.id = doc["item"] | "";
+        item.title = doc["title"] | "";
+        item.done = doc["done"] | false;
+        if (item.id.empty()) continue;
+        const auto change = m_changes.find({id, item.id, 0});
+        if (change != m_changes.end()) {
+            item.done = change->second;
+            item.pending = true;
+        }
+        items.push_back(std::move(item));
+    }
+    return items;
+}
+
+bool TodoStore::saveCheck(size_t i, const std::string& item, int day, bool done) {
+    if (i >= m_items.size() || google(i) || !supportsChecklists()) return false;
+    if (item.empty() && !habitDueOn(i, day)) return false;
+    const auto id = field(i, "id");
+    if (id.empty() || !appendChecklistChange(id, item, day, done)) return false;
+    m_changes[{id, item, day}] = done;
+    return true;
 }
 
 std::string TodoStore::field(size_t i, const char* key) const {

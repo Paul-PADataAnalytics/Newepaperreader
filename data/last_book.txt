@@ -1,4 +1,0 @@
-books/rich-feature-test.epub
-Rich Feature Test
-Test Author
-61

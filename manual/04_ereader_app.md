@@ -75,6 +75,12 @@ g++ -std=c++11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -Iinclude -Isrc
   && /tmp/test_rich_text
 ```
 
+**Simulator and device smoke test**: Copy [Rich Feature Test](../tests/fixtures/rich-feature-test.epub) to `/books` at the root of the SD card (or `data/books` for `./run-native.sh`). If the book doesn't appear, tap **Scan** in the library. Regenerate the fixture with `python3 tools/generate_epub_test_fixture.py` (requires Pillow).
+
+1. Open **Rich Feature Test** and check that Chapter One shows styled text and that the hidden text is absent. Footnote **1** should open a popup; endnote **2** should also offer **Go to note**. After following it, tap **Back** to return.
+2. Tap the internal link to **Section Two**. Tap **Open the answer page** to reach the non-linear page, then use **Back** twice to return to Chapter One. Page forward to check the lists, table and PNG, and confirm that Chapter Two follows without showing the answer page. Tap the PNG to open its viewer and tap again to close it. Chapter Two contains a page-sized JPEG.
+3. Jump to **Section Two** from **Contents**, then leave and reopen the book to verify that it resumes there.
+
 ---
 
 ## Lock Mode (Deep Sleep) & Reading State Restoration

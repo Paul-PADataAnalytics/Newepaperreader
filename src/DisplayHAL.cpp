@@ -293,6 +293,9 @@ void DisplayHAL::clear() {
 
 
 static void displayWithMode(uint8_t* framebuffer, DrawMode_t mode);
+#ifndef NATIVE_TESTING
+static void drawPhysicalAreaFast(const Rect_t& area, const uint8_t* region);
+#endif
 
 void DisplayHAL::display(uint8_t* framebuffer) {
     displayWithMode(framebuffer, BLACK_ON_WHITE);
@@ -300,6 +303,7 @@ void DisplayHAL::display(uint8_t* framebuffer) {
 
 static void displayWithMode(uint8_t* framebuffer, DrawMode_t mode) {
     EPD_POWER_SCOPE();
+    (void)mode;
     uint8_t* targetFb = framebuffer;
     uint8_t* invertedFb = nullptr;
     int fbSize = EPD_WIDTH * EPD_HEIGHT / 2;
@@ -333,13 +337,13 @@ static void displayWithMode(uint8_t* framebuffer, DrawMode_t mode) {
                     rotated[(ty * 960 + tx) >> 1] = (uint8_t)((b << 4) | a);
                 }
             }
-            epd_draw_image(epd_full_screen(), rotated, mode);
+            drawPhysicalAreaFast(epd_full_screen(), rotated);
             DisplayHAL::freeFramebuffer(rotated);
             if (invertedFb) DisplayHAL::freeFramebuffer(invertedFb);
             return;
         }
     }
-    epd_draw_image(epd_full_screen(), targetFb, mode);
+    drawPhysicalAreaFast(epd_full_screen(), targetFb);
     if (invertedFb) DisplayHAL::freeFramebuffer(invertedFb);
 }
 
@@ -350,7 +354,7 @@ uint8_t* DisplayHAL::allocateFramebuffer() {
 // White pulses used to erase the previous page in updateScreenQuick():
 // 4 (~140ms) leaves only a very faint ghost on this panel, cleaned up by the
 // periodic full refresh. Redrawing the old frame with WHITE_ON_WHITE instead
-// was tried: no cleaner, and it costs a full 15-frame draw (~640ms).
+// was tried: no cleaner, and it costs a second full draw.
 static const int QUICK_ERASE_PULSES = 4;
 
 void DisplayHAL::updateScreenQuick() {

@@ -902,11 +902,20 @@ void EReaderApp::leaveReading() {
     saveCurrentPosition();
     rememberLastBook();
     m_textReader.closeFile();
+    m_epubParser.close();
+    if (m_currentBookText) {
+        free(m_currentBookText);
+        m_currentBookText = nullptr;
+    }
+    m_currentBookTextLen = 0;
+    std::vector<std::string>().swap(m_chapters);
+    std::vector<ContentsEntry>().swap(m_contents);
+    m_contentsLoaded = false;
     m_state = STATE_LIB;
     m_menuOpen = false;
     m_chapterPopup = false;
     restoreTypographyDefaults();
-    rebuildParsedLibraryItems();
+    updateLibraryItems();
     drawLibrary();
 }
 
@@ -1035,6 +1044,15 @@ void EReaderApp::openBook(int index) {
 }
 
 void EReaderApp::resumeAtPath(const std::string& runtimePath) {
+    BookCover::cancelPending();
+    if (m_catalogDirty) {
+        LibraryCatalog::save(m_records);
+        m_catalogDirty = false;
+    }
+    std::vector<FileInfo>().swap(m_libraryFiles);
+    std::vector<LibraryItem>().swap(m_parsedLibraryItems);
+    std::vector<LibraryCatalog::Record>().swap(m_records);
+
     // Derive a title/author the same way openBook() falls back to when a
     // book isn't found in parsed library metadata - the library may not
     // have been scanned yet this boot (resuming right after a deep-sleep
@@ -1218,7 +1236,7 @@ void EReaderApp::openBookAtRuntimePath(const std::string& path) {
     m_state = STATE_READ;
     m_menuOpen = false;
     rememberLastBook();
-    drawReading();
+    drawReading(true);
 }
 
 void EReaderApp::handleTouch(int x, int y) {

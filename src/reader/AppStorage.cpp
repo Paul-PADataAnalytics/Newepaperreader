@@ -155,14 +155,14 @@ std::string toBookmarkPath(const std::string& runtimeBookPath) {
     return runtimeBookPath + ".bmk";
 }
 
-bool saveBookmark(const std::string& runtimeBookPath, int offset, int chapterIndex, int totalChapters) {
+bool saveBookmark(const std::string& runtimeBookPath, int offset, int chapterIndex, int totalChapters, int textFormat) {
 #ifdef NATIVE_TESTING
     std::string path = toBookmarkPath(runtimeBookPath);
     FILE* f = fopen(path.c_str(), "w");
     if (!f) {
         return false;
     }
-    fprintf(f, "%d\n%d\n%d", offset, chapterIndex, totalChapters);
+    fprintf(f, "%d\n%d\n%d\n%d", offset, chapterIndex, totalChapters, textFormat);
     fclose(f);
     return true;
 #else
@@ -171,7 +171,7 @@ bool saveBookmark(const std::string& runtimeBookPath, int offset, int chapterInd
     if (!f) {
         return false;
     }
-    f.printf("%d\n%d\n%d", offset, chapterIndex, totalChapters);
+    f.printf("%d\n%d\n%d\n%d", offset, chapterIndex, totalChapters, textFormat);
     f.close();
     return true;
 #endif
@@ -191,6 +191,7 @@ BookmarkInfo loadBookmarkInfo(const std::string& runtimeBookPath) {
     if (fscanf(f, "%d", &info.offset) != 1) info.offset = 0;
     if (fscanf(f, "%d", &info.chapterIndex) != 1) info.chapterIndex = 0;
     if (fscanf(f, "%d", &info.totalChapters) != 1) info.totalChapters = 0;
+    if (fscanf(f, "%d", &info.textFormat) != 1) info.textFormat = 0;
     fclose(f);
     return info;
 }

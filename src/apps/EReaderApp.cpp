@@ -4,6 +4,7 @@
 #include "ui/UIFramework.h"
 #include "reader/AppStorage.h"
 #include "reader/BookCover.h"
+#include "reader/RichLayout.h"
 #include "embedded_font.h"
 #include "Launcher.h"
 #include "ui/UIKit.h"
@@ -33,6 +34,23 @@ extern uint8_t *framebuffer;
 extern TypographyEngine typography;
 
 float EReaderApp::s_readingFontSize = 28.0f;
+
+namespace {
+// Layout of EPUB chapters (text books use `typography`).
+RichLayout s_layout;
+// Version of the EPUB chapter text that bookmark offsets point into:
+// 0/1 = the old plain-text stripper, 2 = Rich::convertXhtml().
+constexpr int kEpubTextFormat = 2;
+
+char* allocText(size_t bytes) {
+#ifndef NATIVE_TESTING
+    char* p = (char*)ps_malloc(bytes);
+    return p ? p : (char*)malloc(bytes);
+#else
+    return (char*)malloc(bytes);
+#endif
+}
+} // namespace
 LibrarySort EReaderApp::s_librarySort = LibrarySort::COMPLETION;
 
 void EReaderApp::setReadingFontSize(float pt) {
@@ -43,7 +61,9 @@ float EReaderApp::getReadingFontSize() {
     return s_readingFontSize;
 }
 
-// HTML Helpers
+// The plain-text stripper used before chapters were converted with
+// Rich::convertXhtml(). Only kept to move bookmarks saved against its output
+// (see migrateLegacyOffset).
 static void appendNormalizedChar(std::string& out, char c) {
     if (c == '\r' || c == '\t') {
         c = ' ';
@@ -102,7 +122,7 @@ static std::string decodeHtmlEntity(const std::string& entity) {
     return " ";
 }
 
-static char* stripHTML(const char* html, size_t len, size_t& outLen) {
+static char* legacyPlainText(const char* html, size_t len, size_t& outLen) {
     if (!html) {
         outLen = 0;
         return nullptr;
@@ -171,11 +191,10 @@ static char* stripHTML(const char* html, size_t len, size_t& outLen) {
 }
 
 std::string EReaderApp::htmlToText(const char* html, size_t len) {
-    size_t outLen = 0;
-    char* text = stripHTML(html, len, outLen);
-    std::string result(text ? text : "", outLen);
-    free(text);
-    return result;
+    Rich::ConvertOptions options;
+    options.plainText = true;
+    Rich::Document doc;
+    return Rich::convertXhtml(html, len, options, doc);
 }
 
 static size_t countReadableChars(const char* text, size_t len) {
@@ -239,10 +258,36 @@ Rect menuChapterRect(int i) {
     return Rect(MARGIN + i * (w + gap), H - MENU_PANEL_H + 150, w, 58);
 }
 const Rect kContentsButton(W - MARGIN - 132, 44, 132, 52);
+// "Back" after following a link, in the footer.
+Rect linkBackRect() { return Rect(READ_MARGIN_X, H - 92, 112, 52); }
+// Footnote panel over the bottom of the page, as tall as its text needs.
+constexpr int NOTE_PANEL_MAX_H = 440;
+constexpr int NOTE_TEXT_TOP = 66;
+int noteLineStep() { return lineHeight(FONT_SMALL + 4) + 6; }
+int notePanelHeight(const std::string& note) {
+    const int lines = (int)wrapLines(note, W - 2 * MARGIN, FONT_SMALL + 4).size();
+    const int needed = NOTE_TEXT_TOP + lines * noteLineStep() + 120;
+    return std::max(260, std::min(NOTE_PANEL_MAX_H, needed));
+}
+Rect noteCloseRect() { return Rect(MARGIN, H - 84, (W - 3 * MARGIN) / 2, 60); }
+Rect noteOpenRect() { return Rect(MARGIN * 2 + (W - 3 * MARGIN) / 2, H - 84, (W - 3 * MARGIN) / 2, 60); }
+
+void configureLayout() {
+    s_layout.setPage(READ_MARGIN_X, READ_TOP, W - READ_MARGIN_X, H - READ_BOTTOM);
+    s_layout.setFontSize(EReaderApp::getReadingFontSize());
+}
 } // namespace
 
 // App Lifecycles
 void EReaderApp::onCreate() {
+    s_layout.imageSize = [this](int image, int& w, int& h) {
+        return image >= 0 && image < (int)m_doc.images.size() &&
+               BookCover::imageSize(m_epubParser, m_doc.images[image].path, w, h);
+    };
+    s_layout.drawImage = [this](int image, int x, int y, int w, int h) {
+        return image >= 0 && image < (int)m_doc.images.size() &&
+               BookCover::drawBookImage(m_epubParser, m_doc.images[image].path, framebuffer, x, y, w, h);
+    };
     m_state = STATE_LIB;
     m_libraryPage = 0;
     m_menuOpen = false;
@@ -266,6 +311,10 @@ void EReaderApp::onDestroy() {
     BookCover::cancelPending();
     m_textReader.closeFile();
     m_epubParser.close();
+    m_doc.clear();
+    m_sheetCache.clear();
+    BookCover::clearBookImages();
+    s_layout.setDocument(nullptr, 0, nullptr);
     restoreTypographyDefaults();
     if (m_catalogDirty) LibraryCatalog::save(m_records);
     if (m_coverWorkBusy) {
@@ -713,6 +762,7 @@ void EReaderApp::prepareTypographyForReading() {
     typography.setBottomMargin(READ_BOTTOM);
     typography.setHorizontalMargins(READ_MARGIN_X, READ_MARGIN_X);
     typography.setFontSize(getReadingFontSize());
+    configureLayout();
 }
 
 void EReaderApp::restoreTypographyDefaults() {
@@ -760,7 +810,12 @@ std::string EReaderApp::getReadingStatusLine() {
 
     int currentPage = 1;
     int totalPages = 0;
-    if (m_currentBookText && m_currentBookTextLen > 0) {
+    if (usesRichLayout() && m_currentBookTextLen > 0) {
+        prepareTypographyForReading();
+        totalPages = s_layout.pageCount();
+        currentPage = s_layout.pageIndex((size_t)m_currentReadingOffset) + 1;
+        restoreTypographyDefaults();
+    } else if (m_currentBookText && m_currentBookTextLen > 0) {
         prepareTypographyForReading();
         size_t pos = 0;
         while (pos < m_currentBookTextLen && totalPages < 5000) {
@@ -813,6 +868,14 @@ void EReaderApp::drawReading(bool quick) {
         quick = false;
         m_turnsSinceFullRefresh = 0;
     }
+    if (usesRichLayout() && m_currentBookText && m_currentReadingOffset > 0) {
+        // Positions saved under another font size or by a contents jump can
+        // fall mid-page; show the whole page they are on so paging back and
+        // forth always lands on the same pages.
+        prepareTypographyForReading();
+        m_currentReadingOffset = (int)s_layout.previousPageStart((size_t)m_currentReadingOffset + 1);
+        restoreTypographyDefaults();
+    }
     // May read the TOC/chapter file once, so do it before drawing starts.
     const std::string chapterLabel = currentChapterLabel();
     auto render = [this, chapterLabel]() {
@@ -824,10 +887,14 @@ void EReaderApp::drawReading(bool quick) {
                 m_pageHistory.clear();
                 s_lastFontSize = getReadingFontSize();
             }
-            size_t remainingLen = m_currentBookTextLen - m_currentReadingOffset;
-            typography.setFontSize(getReadingFontSize());
-            typography.renderText(m_currentBookText + m_currentReadingOffset, remainingLen,
-                                  READ_MARGIN_X, READ_TOP, framebuffer, BLACK);
+            if (usesRichLayout()) {
+                s_layout.render((size_t)m_currentReadingOffset, framebuffer);
+            } else {
+                size_t remainingLen = m_currentBookTextLen - m_currentReadingOffset;
+                typography.setFontSize(getReadingFontSize());
+                typography.renderText(m_currentBookText + m_currentReadingOffset, remainingLen,
+                                      READ_MARGIN_X, READ_TOP, framebuffer, BLACK);
+            }
         } else {
             textCentered("Couldn't open this book", W / 2, H / 2 - 36, FONT_BODY + 2, BLACK, true);
             textWrapped("The file may be damaged or in an unsupported format.",
@@ -847,16 +914,26 @@ void EReaderApp::drawReading(bool quick) {
 
         float progress = currentProgress();
         int pct = (int)(progress * 100.0f + 0.5f);
+        int labelX = READ_MARGIN_X;
+        if (!m_linkHistory.empty()) {
+            button(linkBackRect(), "Back", ButtonStyle::SECONDARY, FONT_SMALL + 4);
+            labelX = linkBackRect().x + linkBackRect().w + 16;
+        }
         if (!chapterLabel.empty()) {
-            text(ellipsize(chapterLabel, W - 2 * READ_MARGIN_X - 100, FONT_SMALL + 4),
-                 READ_MARGIN_X, H - 74, FONT_SMALL + 4, DARK);
+            text(ellipsize(chapterLabel, W - READ_MARGIN_X - 100 - labelX, FONT_SMALL + 4),
+                 labelX, H - 74, FONT_SMALL + 4, DARK);
         }
         textRight(std::to_string(pct) + "%", W - READ_MARGIN_X, H - 74, FONT_SMALL + 4, DARK);
         fillRect(READ_MARGIN_X, H - 24, W - 2 * READ_MARGIN_X, 2, LIGHT);
         fillRect(READ_MARGIN_X, H - 25, (int)((W - 2 * READ_MARGIN_X) * progress), 4, BLACK);
 
         if (m_menuOpen) drawReadingMenu();
+        if (!m_noteText.empty()) drawNotePopup();
     };
+    if (m_viewImage >= 0) {
+        drawImageViewer();
+        return;
+    }
     if (quick) UIFramework::performQuickFullScreenDraw(framebuffer, render);
     else UIFramework::performFullScreenDraw(framebuffer, render);
 }
@@ -905,6 +982,10 @@ void EReaderApp::leaveReading() {
     m_state = STATE_LIB;
     m_menuOpen = false;
     m_chapterPopup = false;
+    m_linkHistory.clear();
+    m_noteText.clear();
+    m_viewImage = -1;
+    BookCover::clearBookImages();
     restoreTypographyDefaults();
     rebuildParsedLibraryItems();
     drawLibrary();
@@ -933,13 +1014,14 @@ void EReaderApp::turnPage(bool forward) {
                 if (m_currentBookText) memcpy(m_currentBookText, text.c_str(), m_currentBookTextLen + 1);
                 m_currentReadingOffset = 0;
             }
-        } else {
-            size_t nextStart = typography.findNextPageStart(m_currentBookText, m_currentBookTextLen, m_currentReadingOffset);
+        } else if (m_currentBookText) {
+            size_t nextStart = s_layout.nextPageStart(m_currentReadingOffset);
             if (nextStart > (size_t)m_currentReadingOffset && nextStart < m_currentBookTextLen) {
                 m_pageHistory.push_back(m_currentReadingOffset);
                 m_currentReadingOffset = nextStart;
-            } else if (m_currentChapterIndex >= 0 && m_currentChapterIndex + 1 < (int)m_chapters.size()) {
-                if (loadChapter(m_currentChapterIndex + 1)) {
+            } else {
+                const int next = adjacentReadingChapter(m_currentChapterIndex, true);
+                if (next >= 0 && loadChapter(next)) {
                     m_currentReadingOffset = 0;
                 }
             }
@@ -971,14 +1053,14 @@ void EReaderApp::turnPage(bool forward) {
             if (!m_pageHistory.empty()) {
                 m_currentReadingOffset = m_pageHistory.back();
                 m_pageHistory.pop_back();
-            } else if (m_currentReadingOffset == 0 && m_currentChapterIndex > 0) {
-                if (loadChapter(m_currentChapterIndex - 1)) {
-                    m_currentReadingOffset = typography.findPreviousPageStart(
-                        m_currentBookText, m_currentBookTextLen, m_currentBookTextLen);
+            } else if (m_currentReadingOffset == 0) {
+                const int previous = adjacentReadingChapter(m_currentChapterIndex, false);
+                if (previous >= 0 && loadChapter(previous)) {
+                    m_currentReadingOffset = (int)s_layout.previousPageStart(m_currentBookTextLen);
                     m_pageHistory.clear();
                 }
-            } else {
-                m_currentReadingOffset = typography.findPreviousPageStart(m_currentBookText, m_currentBookTextLen, m_currentReadingOffset);
+            } else if (m_currentBookText) {
+                m_currentReadingOffset = (int)s_layout.previousPageStart(m_currentReadingOffset);
             }
         }
     }
@@ -986,27 +1068,102 @@ void EReaderApp::turnPage(bool forward) {
     drawReading(true);
 }
 
-bool EReaderApp::loadChapter(int index) {
-    if (m_chapters.empty() || index < 0 || index >= (int)m_chapters.size()) return false;
-
+bool EReaderApp::convertChapter(int index, Rich::Document& doc, std::string& text) {
+    if (index < 0 || index >= (int)m_chapters.size()) return false;
     size_t size = 0;
     char* html = m_epubParser.getFileContent(m_chapters[index], size);
     if (!html) return false;
-    
-    size_t strippedLen = 0;
-    char* stripped = stripHTML(html, size, strippedLen);
-    if (stripped) resolveContentsAnchors(index, html, size, stripped, strippedLen);
+    Rich::ConvertOptions options;
+    options.chapterPath = m_chapters[index];
+    options.sheetCache = &m_sheetCache;
+    options.loadFile = [this](const std::string& path, std::string& out) {
+        size_t length = 0;
+        char* data = m_epubParser.getFileContent(path, length);
+        if (!data) return false;
+        out.assign(data, length);
+        free(data);
+        return true;
+    };
+    text = Rich::convertXhtml(html, size, options, doc);
     free(html);
-    if (!stripped) return false;
-    
+    return true;
+}
+
+bool EReaderApp::loadChapter(int index) {
+    if (m_chapters.empty() || index < 0 || index >= (int)m_chapters.size()) return false;
+    Rich::Document doc;
+    std::string text;
+    if (!convertChapter(index, doc, text)) return false;
+    char* buffer = allocText(text.size() + 1);
+    if (!buffer) return false;
+    memcpy(buffer, text.data(), text.size());
+    buffer[text.size()] = '\0';
+
     if (m_currentBookText) {
         free(m_currentBookText);
     }
-    m_currentBookText = stripped;
-    m_currentBookTextLen = strippedLen;
+    m_currentBookText = buffer;
+    m_currentBookTextLen = text.size();
+    m_doc = std::move(doc);
     m_currentChapterIndex = index;
     m_pageHistory.clear();
+    configureLayout();
+    s_layout.setDocument(m_currentBookText, m_currentBookTextLen, &m_doc);
+    resolveContentsAnchors();
     return true;
+}
+
+int EReaderApp::adjacentReadingChapter(int from, bool forward) const {
+    const int step = forward ? 1 : -1;
+    for (int i = from + step; i >= 0 && i < (int)m_chapters.size(); i += step) {
+        if (m_epubParser.isLinear(i)) return i;
+    }
+    return -1;
+}
+
+void EReaderApp::migrateLegacyOffset(int& offset) {
+    if (offset <= 0 || !m_currentBookText || m_currentChapterIndex < 0) return;
+    size_t size = 0;
+    char* html = m_epubParser.getFileContent(m_chapters[m_currentChapterIndex], size);
+    if (!html) return;
+    size_t legacyLen = 0;
+    char* legacy = legacyPlainText(html, size, legacyLen);
+    free(html);
+    if (!legacy || legacyLen == 0) {
+        free(legacy);
+        offset = 0;
+        return;
+    }
+    const size_t old = std::min((size_t)offset, legacyLen);
+    // Look for the words that started the saved page; the old text turned
+    // typographic quotes and dashes into ASCII, so only plain words are used.
+    std::string snippet;
+    for (size_t i = old; i < legacyLen && snippet.size() < 40; ++i) {
+        const char c = legacy[i];
+        if (c == '\n' || !(isalnum((unsigned char)c) || c == ' ' || c == ',' || c == '.')) break;
+        snippet.push_back(c);
+    }
+    free(legacy);
+    const size_t estimate = (size_t)((uint64_t)old * m_currentBookTextLen / legacyLen);
+    const std::string text(m_currentBookText, m_currentBookTextLen);
+    size_t best = std::string::npos;
+    if (snippet.size() >= 12) {
+        for (size_t at = text.find(snippet); at != std::string::npos; at = text.find(snippet, at + 1)) {
+            const size_t distance = at > estimate ? at - estimate : estimate - at;
+            const size_t bestDistance = best == std::string::npos ? (size_t)-1
+                                      : (best > estimate ? best - estimate : estimate - best);
+            if (distance < bestDistance) best = at;
+        }
+    }
+    if (best == std::string::npos) {
+        // Fall back to the same fraction of the chapter, at a line start.
+        best = std::min(estimate, m_currentBookTextLen);
+        size_t back = best;
+        while (back > 0 && best - back < 400 && text[back - 1] != '\n') --back;
+        if (back == 0 || text[back - 1] == '\n') best = back;
+        else while (best > 0 && text[best - 1] != ' ') --best;
+    }
+    offset = (int)best;
 }
 
 void EReaderApp::openBook(int index) {
@@ -1071,7 +1228,7 @@ void EReaderApp::saveCurrentPosition() {
         // too, or resume will reopen whichever chapter the "find preferred
         // starting chapter" heuristic guesses and misapply this offset there.
         AppStorage::saveBookmark(m_currentBookPath, m_currentReadingOffset,
-            m_currentChapterIndex, (int)m_chapters.size());
+            m_currentChapterIndex, (int)m_chapters.size(), kEpubTextFormat);
     }
 }
 
@@ -1088,6 +1245,13 @@ void EReaderApp::openBookAtRuntimePath(const std::string& path) {
     m_contents.clear();
     m_contentsLoaded = false;
     m_contentsFromSpine = false;
+    m_doc.clear();
+    m_sheetCache.clear();
+    m_linkHistory.clear();
+    m_noteText.clear();
+    m_viewImage = -1;
+    BookCover::clearBookImages();
+    s_layout.setDocument(nullptr, 0, nullptr);
 
     bool isText = false;
     if (path.length() >= 4 && (path.substr(path.length() - 4) == ".txt" || path.substr(path.length() - 4) == ".rtf" || path.substr(path.length() - 4) == ".RTF")) isText = true;
@@ -1138,6 +1302,9 @@ void EReaderApp::openBookAtRuntimePath(const std::string& path) {
             bmark.totalChapters == (int)m_chapters.size();
         if (haveSavedChapter) {
             hasValidSavedEpubPosition = loadChapter(bmark.chapterIndex);
+            if (hasValidSavedEpubPosition && bmark.textFormat < kEpubTextFormat) {
+                migrateLegacyOffset(bmark.offset);
+            }
         }
 
         if (!m_currentBookText && !m_contentsFromSpine) {
@@ -1150,42 +1317,19 @@ void EReaderApp::openBookAtRuntimePath(const std::string& path) {
         }
 
         if (!m_currentBookText) {
-            char* fallbackText = nullptr;
-            size_t fallbackLen = 0;
-            int fallbackIndex = 0;
+            int fallbackIndex = -1;
             const int scanLimit = std::min((int)m_chapters.size(), 5);
             for (int i = 0; i < scanLimit; i++) {
-                size_t size = 0;
-                char* html = m_epubParser.getFileContent(m_chapters[i], size);
-                if (!html) continue;
-
-                size_t strippedLen = 0;
-                char* stripped = stripHTML(html, size, strippedLen);
-                free(html);
-                if (!stripped) continue;
-
-                size_t readableChars = countReadableChars(stripped, strippedLen);
+                Rich::Document doc;
+                std::string text;
+                if (!convertChapter(i, doc, text)) continue;
+                const size_t readableChars = countReadableChars(text.data(), text.size());
                 if (isPreferredEpubChapter(m_chapters[i]) && readableChars >= 40) {
-                    m_currentBookText = stripped;
-                    m_currentBookTextLen = strippedLen;
-                    m_currentChapterIndex = i;
-                    break;
+                    if (loadChapter(i)) break;
                 }
-                if (!fallbackText && readableChars > 0) {
-                    fallbackText = stripped;
-                    fallbackLen = strippedLen;
-                    fallbackIndex = i;
-                } else {
-                    free(stripped);
-                }
+                if (fallbackIndex < 0 && readableChars > 0) fallbackIndex = i;
             }
-            if (!m_currentBookText && fallbackText) {
-                m_currentBookText = fallbackText;
-                m_currentBookTextLen = fallbackLen;
-                m_currentChapterIndex = fallbackIndex;
-            } else if (fallbackText) {
-                free(fallbackText);
-            }
+            if (!m_currentBookText && fallbackIndex >= 0) loadChapter(fallbackIndex);
         }
     }
 
@@ -1261,6 +1405,15 @@ void EReaderApp::handleTouch(int x, int y) {
     }
 
     // Reading
+    if (m_viewImage >= 0) {
+        m_viewImage = -1;
+        drawReading();
+        return;
+    }
+    if (!m_noteText.empty()) {
+        handleNoteTouch(x, y);
+        return;
+    }
     if (m_chapterPopup) {
         handleContentsTouch(x, y);
         return;
@@ -1319,5 +1472,225 @@ void EReaderApp::handleTouch(int x, int y) {
         });
         return;
     }
+    if (!m_linkHistory.empty() && linkBackRect().contains(x, y)) {
+        goBackFromLink();
+        return;
+    }
+    if (usesRichLayout()) {
+        // Nearest link under the finger; small note markers get a target
+        // at least a fingertip wide.
+        int best = -1;
+        long bestDistance = 0;
+        for (const RichLayout::Box& box : s_layout.links()) {
+            const int cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+            const int halfW = std::max(box.w / 2 + 16, 30), halfH = box.h / 2 + 6;
+            const int dx = std::abs(x - cx), dy = std::abs(y - cy);
+            if (dx > halfW || dy > halfH) continue;
+            const long distance = (long)dx * dx + (long)dy * dy * 4;
+            if (best < 0 || distance < bestDistance) {
+                best = box.index;
+                bestDistance = distance;
+            }
+        }
+        if (best >= 0) {
+            followLink(best);
+            return;
+        }
+        // Small pictures open full screen; big ones are paged past as usual.
+        const int pageArea = (W - 2 * READ_MARGIN_X) * (H - READ_TOP - READ_BOTTOM);
+        for (const RichLayout::Box& box : s_layout.images()) {
+            if (Rect(box.x, box.y, box.w, box.h).contains(x, y) && box.w * box.h * 2 < pageArea) {
+                m_viewImage = box.index;
+                drawImageViewer();
+                return;
+            }
+        }
+    }
     turnPage(x >= W * 35 / 100);
+}
+
+// ---------------------------------------------------------------------------
+// Links, notes and pictures
+// ---------------------------------------------------------------------------
+
+static void splitTarget(const std::string& target, std::string& path, std::string& fragment) {
+    const size_t hash = target.find('#');
+    path = target.substr(0, hash);
+    fragment = hash == std::string::npos ? "" : target.substr(hash + 1);
+}
+
+void EReaderApp::followLink(int index) {
+    if (index < 0 || index >= (int)m_doc.links.size()) return;
+    const Rich::Link link = m_doc.links[index];
+    std::string path, fragment;
+    splitTarget(link.target, path, fragment);
+    bool asNote = link.noteRef;
+    if (!asNote && !fragment.empty() && m_currentChapterIndex >= 0 && path == m_chapters[m_currentChapterIndex]) {
+        const Rich::Anchor* anchor = m_doc.findAnchor(fragment);
+        asNote = anchor && (anchor->note || anchor->hidden);
+    }
+    if (asNote) {
+        std::string text;
+        bool hidden = false;
+        if (findNoteText(link.target, text, hidden)) {
+            m_noteText = text;
+            m_noteTarget = hidden ? "" : link.target;
+            const int panelH = notePanelHeight(m_noteText);
+            UIFramework::performFastPartialUpdate(framebuffer, 0, H - panelH, W, panelH,
+                                                  [this]() { drawNotePopup(); });
+            return;
+        }
+    }
+    if (!jumpToTarget(link.target, true)) {
+        updateOpeningLibraryScreen("That link leads nowhere");
+    }
+}
+
+bool EReaderApp::jumpToTarget(const std::string& target, bool remember) {
+    std::string path, fragment;
+    splitTarget(target, path, fragment);
+    int chapter = -1;
+    for (int i = 0; i < (int)m_chapters.size(); ++i) {
+        if (m_chapters[i] == path) {
+            chapter = i;
+            break;
+        }
+    }
+    if (chapter < 0) return false;
+    ReadingPosition from;
+    from.chapter = m_currentChapterIndex;
+    from.offset = m_currentReadingOffset;
+    if (chapter != m_currentChapterIndex && !loadChapter(chapter)) return false;
+    size_t offset = 0;
+    if (!fragment.empty()) {
+        const Rich::Anchor* anchor = m_doc.findAnchor(fragment);
+        if (anchor && !anchor->hidden && anchor->start > 0) {
+            // Show the page the target is on, as paging there would.
+            configureLayout();
+            offset = s_layout.previousPageStart(anchor->start + 1);
+        }
+    }
+    if (remember) {
+        m_linkHistory.push_back(from);
+        if (m_linkHistory.size() > 20) m_linkHistory.erase(m_linkHistory.begin());
+    }
+    m_currentReadingOffset = (int)offset;
+    m_pageHistory.clear();
+    m_noteText.clear();
+    finishJump();
+    return true;
+}
+
+void EReaderApp::goBackFromLink() {
+    if (m_linkHistory.empty()) return;
+    const ReadingPosition back = m_linkHistory.back();
+    m_linkHistory.pop_back();
+    if (back.chapter != m_currentChapterIndex && !loadChapter(back.chapter)) return;
+    m_currentReadingOffset = std::max(0, std::min(back.offset, (int)m_currentBookTextLen));
+    m_pageHistory.clear();
+    finishJump();
+}
+
+bool EReaderApp::findNoteText(const std::string& target, std::string& text, bool& hidden) {
+    std::string path, fragment;
+    splitTarget(target, path, fragment);
+    if (fragment.empty() || m_currentChapterIndex < 0) return false;
+    Rich::Document other;
+    std::string otherText;
+    const Rich::Document* doc = &m_doc;
+    const char* body = m_currentBookText;
+    size_t bodyLen = m_currentBookTextLen;
+    if (path != m_chapters[m_currentChapterIndex]) {
+        int chapter = -1;
+        for (int i = 0; i < (int)m_chapters.size() && chapter < 0; ++i) {
+            if (m_chapters[i] == path) chapter = i;
+        }
+        if (chapter < 0 || !convertChapter(chapter, other, otherText)) return false;
+        doc = &other;
+        body = otherText.data();
+        bodyLen = otherText.size();
+    }
+    const Rich::Anchor* anchor = doc->findAnchor(fragment);
+    if (!anchor) return false;
+    hidden = anchor->hidden;
+    const char* source = anchor->hidden ? doc->hiddenText.data() : body;
+    const size_t sourceLen = anchor->hidden ? doc->hiddenText.size() : bodyLen;
+    size_t start = std::min((size_t)anchor->start, sourceLen);
+    size_t end = std::min((size_t)anchor->end, sourceLen);
+    if (end < start + 20) {
+        // The id is on a marker or an empty anchor: show its paragraph.
+        while (start > 0 && source[start - 1] != '\n') --start;
+        end = start;
+        while (end < sourceLen && source[end] != '\n') ++end;
+    }
+    std::string note(source + start, end - start);
+    // Drop the layout-only characters (object, soft hyphen, zero-width space).
+    const char* const kInvisible[] = {"\xEF\xBF\xBC", "\xC2\xAD", "\xE2\x80\x8B"};
+    for (const char* invisible : kInvisible) {
+        for (size_t at = note.find(invisible); at != std::string::npos; at = note.find(invisible, at)) {
+            note.erase(at, strlen(invisible));
+        }
+    }
+    if (note.size() > 1500) {
+        size_t cut = 1500;
+        while (cut > 0 && (note[cut] & 0xC0) == 0x80) --cut;
+        note = note.substr(0, cut) + "\xE2\x80\xA6";
+    }
+    while (!note.empty() && isspace((unsigned char)note.back())) note.pop_back();
+    size_t lead = 0;
+    while (lead < note.size() && isspace((unsigned char)note[lead])) ++lead;
+    text = note.substr(lead);
+    return !text.empty();
+}
+
+void EReaderApp::drawNotePopup() {
+    const int panelH = notePanelHeight(m_noteText);
+    const int top = H - panelH;
+    fillRect(0, top, W, panelH, WHITE);
+    fillRect(0, top, W, 2, BLACK);
+    text("Note", MARGIN, top + 18, FONT_BODY, BLACK, true);
+    const int textTop = top + NOTE_TEXT_TOP;
+    const int maxLines = std::max(1, (noteCloseRect().y - 16 - textTop) / noteLineStep());
+    textWrapped(m_noteText, MARGIN, textTop, W - 2 * MARGIN, FONT_SMALL + 4, INK, maxLines, 6);
+    if (m_noteTarget.empty()) {
+        button(Rect(MARGIN, noteCloseRect().y, W - 2 * MARGIN, noteCloseRect().h), "Close",
+               ButtonStyle::SECONDARY, FONT_SMALL + 4);
+    } else {
+        button(noteCloseRect(), "Close", ButtonStyle::SECONDARY, FONT_SMALL + 4);
+        button(noteOpenRect(), "Go to note", ButtonStyle::PRIMARY, FONT_SMALL + 4);
+    }
+}
+
+void EReaderApp::handleNoteTouch(int x, int y) {
+    if (!m_noteTarget.empty() && noteOpenRect().contains(x, y)) {
+        const std::string target = m_noteTarget;
+        m_noteText.clear();
+        if (!jumpToTarget(target, true)) drawReading();
+        return;
+    }
+    m_noteText.clear();
+    drawReading(true);
+}
+
+void EReaderApp::drawImageViewer() {
+    const int index = m_viewImage;
+    UIFramework::performFullScreenDraw(framebuffer, [this, index]() {
+        fillRect(0, 0, W, H, WHITE);
+        if (index < 0 || index >= (int)m_doc.images.size()) return;
+        const Rich::Image& image = m_doc.images[index];
+        const int boxW = W - 20, boxH = H - 110;
+        int iw = 0, ih = 0;
+        bool drawn = false;
+        if (BookCover::imageSize(m_epubParser, image.path, iw, ih) && iw > 0 && ih > 0) {
+            const float scale = std::min(std::min((float)boxW / iw, (float)boxH / ih), 4.0f);
+            const int w = std::max(1, (int)(iw * scale)), h = std::max(1, (int)(ih * scale));
+            drawn = BookCover::drawBookImage(m_epubParser, image.path, framebuffer, (W - w) / 2,
+                                             10 + (boxH - h) / 2, w, h);
+        }
+        if (!drawn) textCentered("This picture can't be shown", W / 2, H / 2 - 20, FONT_BODY, DARK, true);
+        if (!image.alt.empty()) {
+            textCentered(ellipsize(image.alt, W - 2 * MARGIN, FONT_SMALL + 4), W / 2, H - 92, FONT_SMALL + 4, INK);
+        }
+        textCentered("Tap to return to the book", W / 2, H - 50, FONT_SMALL + 4, MID);
+    });
 }

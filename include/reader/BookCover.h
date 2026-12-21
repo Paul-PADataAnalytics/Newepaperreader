@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+class EpubParser;
+
 // EPUB cover images, decoded once and cached on the SD card as ready-to-draw
 // 16-grey bitmaps (/data/covers/<id>.thm for the library list and
 // <id>.big for the sleep screen), so drawing a cover never touches the EPUB.
@@ -58,6 +60,17 @@ bool busy();
 
 // Drops in-memory thumbnails.
 void clearCache();
+// Pictures inside a book's chapters, for the reader. `entry` is an archive
+// path in the open book. Pixel size from the file header (JPEG, PNG, GIF,
+// BMP) without decoding the picture:
+bool imageSize(EpubParser& epub, const std::string& entry, int& w, int& h);
+// Decodes, scales to w x h and dithers the picture, then draws it. The last
+// few pictures drawn are kept in memory for page turns. False if the
+// picture can't be decoded.
+bool drawBookImage(EpubParser& epub, const std::string& entry, uint8_t* framebuffer, int x, int y, int w, int h);
+// Frees the pictures kept by drawBookImage() (closing a book).
+void clearBookImages();
+
 // Deletes cached covers of books no longer in the library.
 void pruneCache(const std::vector<std::string>& keepIds);
 

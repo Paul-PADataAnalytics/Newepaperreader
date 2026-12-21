@@ -5,11 +5,13 @@
 #include "reader/TextReader.h"
 #include "EpubParser.h"
 #include "reader/LibraryCatalog.h"
+#include "reader/RichText.h"
 #include "ui/AppScreens.h"
 #include <unordered_map>
 #include <vector>
 #include <string>
 #include <cstdint>
+#include <memory>
 
 class EReaderApp : public Application {
 public:
@@ -102,6 +104,39 @@ private:
     std::vector<std::string> m_chapters;
     int m_currentChapterIndex = -1;
     bool loadChapter(int index);
+    // Styles, pictures, links and anchors of the loaded EPUB chapter; its
+    // text is m_currentBookText.
+    Rich::Document m_doc;
+    std::vector<std::pair<std::string, std::shared_ptr<Rich::StyleSheet>>> m_sheetCache;
+    // Converts a spine item. False if it can't be read.
+    bool convertChapter(int index, Rich::Document& doc, std::string& text);
+    // EPUB chapters use RichLayout; text books use TypographyEngine.
+    bool usesRichLayout() const { return !m_textReader.isOpen() && m_currentChapterIndex >= 0 && m_currentBookText; }
+    // Next/previous spine item in reading order (skipping linear="no").
+    int adjacentReadingChapter(int from, bool forward) const;
+
+    // Following links inside the book. Each jump remembers where it came
+    // from so "Back" can return there.
+    struct ReadingPosition {
+        int chapter = 0;
+        int offset = 0;
+    };
+    std::vector<ReadingPosition> m_linkHistory;
+    void followLink(int link);
+    bool jumpToTarget(const std::string& target, bool remember);
+    void goBackFromLink();
+    // Footnote shown over the page (m_noteText non-empty).
+    std::string m_noteText;
+    std::string m_noteTarget;
+    // Text of the footnote a link points to; `hidden` if it is an <aside>
+    // footnote that isn't part of the reading flow.
+    bool findNoteText(const std::string& target, std::string& text, bool& hidden);
+    void drawNotePopup();
+    void handleNoteTouch(int x, int y);
+    // Picture shown full screen (index into m_doc.images, -1 = none).
+    int m_viewImage = -1;
+    void drawImageViewer();
+    void migrateLegacyOffset(int& offset);
     bool m_chapterPopup = false; // the Contents screen is showing
     int m_chapterPage = 0;
     std::string m_chapterError;
@@ -127,8 +162,7 @@ private:
     void buildTextContents();
     const std::string& contentsTitle(int index);
     std::string epubHeadingTitle(int chapter);
-    void resolveContentsAnchors(int chapter, const char* html, size_t htmlLen,
-                                const char* text, size_t textLen);
+    void resolveContentsAnchors();
     void resolveCurrentChapterAnchors();
     uint64_t contentsKey(int index) const;
     uint64_t currentPositionKey() const;

@@ -447,53 +447,30 @@ std::string EReaderApp::epubHeadingTitle(int chapter) {
     return title.size() > 160 ? title.substr(0, 160) : title;
 }
 
-void EReaderApp::resolveContentsAnchors(int chapter, const char* html, size_t htmlLen,
-                                        const char* text, size_t textLen) {
-    if (!m_contentsLoaded) return;
+void EReaderApp::resolveContentsAnchors() {
+    if (!m_contentsLoaded || !usesRichLayout()) return;
+    const int chapter = m_currentChapterIndex;
     for (auto& e : m_contents) {
         if (e.chapter != chapter || e.offset >= 0) continue;
         e.offset = 0;
-        size_t at = std::string::npos;
-        const std::string patterns[] = {"id=\"" + e.fragment + "\"", "id='" + e.fragment + "'",
-                                        "name=\"" + e.fragment + "\""};
-        for (const auto& p : patterns) {
-            at = findBytes(html, htmlLen, p);
-            if (at != std::string::npos) break;
-        }
-        if (at == std::string::npos) continue;
-        size_t tagStart = at;
-        while (tagStart > 0 && html[tagStart] != '<') --tagStart;
-        const std::string before = htmlToText(html, tagStart);
-        // Anchors on the opening heading would otherwise skip the chapter
-        // file's <title> text, making its first page look like it belongs to
-        // the previous chapter - only honour anchors with real text before.
+        const Rich::Anchor* anchor = m_doc.findAnchor(e.fragment);
+        if (!anchor || anchor->hidden) continue;
+        // Anchors on the chapter's opening heading would otherwise make its
+        // first page look like part of the previous chapter - only honour
+        // anchors with real text before them.
         size_t readable = 0;
-        for (char c : before) readable += isspace((unsigned char)c) ? 0 : 1;
+        for (size_t i = 0; i < anchor->start && readable < 100; ++i) {
+            readable += isspace((unsigned char)m_currentBookText[i]) ? 0 : 1;
+        }
         if (readable < 100) continue;
-        size_t off = before.size();
-        while (off < textLen && isspace((unsigned char)text[off])) ++off;
-        if (off < textLen) e.offset = (int)off;
+        size_t off = anchor->start;
+        while (off < m_currentBookTextLen && isspace((unsigned char)m_currentBookText[off])) ++off;
+        if (off < m_currentBookTextLen) e.offset = (int)off;
     }
 }
 
 void EReaderApp::resolveCurrentChapterAnchors() {
-    if (!m_contentsLoaded || m_textReader.isOpen() || !m_currentBookText ||
-        m_currentChapterIndex < 0 || m_currentChapterIndex >= (int)m_chapters.size()) {
-        return;
-    }
-    bool pending = false;
-    for (const auto& e : m_contents) pending |= e.chapter == m_currentChapterIndex && e.offset < 0;
-    if (!pending) return;
-    size_t size = 0;
-    char* html = m_epubParser.getFileContent(m_chapters[m_currentChapterIndex], size);
-    if (html) {
-        resolveContentsAnchors(m_currentChapterIndex, html, size, m_currentBookText, m_currentBookTextLen);
-        free(html);
-    } else {
-        for (auto& e : m_contents) {
-            if (e.chapter == m_currentChapterIndex && e.offset < 0) e.offset = 0;
-        }
-    }
+    resolveContentsAnchors();
 }
 
 // ---------------------------------------------------------------------------

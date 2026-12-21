@@ -245,6 +245,7 @@ void EpubParser::close() {
     m_filepath.clear();
     m_manifest.clear();
     m_spine.clear();
+    m_linear.clear();
     m_navPath.clear();
     m_ncxPath.clear();
     m_opfPath.clear();
@@ -424,7 +425,11 @@ bool EpubParser::parseOpf(bool includeNavigation) {
         const char* idref = itemref->Attribute("idref");
         if (!idref) continue;
         const auto item = m_manifest.find(idref);
-        if (item != m_manifest.end()) m_spine.push_back(item->second);
+        if (item != m_manifest.end()) {
+            m_spine.push_back(item->second);
+            const char* linear = itemref->Attribute("linear");
+            m_linear.push_back(!(linear && lowercase(linear) == "no"));
+        }
     }
     if (m_coverPagePath.empty() && !m_spine.empty()) {
         // Calibre and many publishers open the book with an unnamed-but-

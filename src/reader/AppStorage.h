@@ -25,7 +25,10 @@ std::string toBookmarkPath(const std::string& runtimeBookPath);
 // also be supplied (offset alone is only meaningful within a single chapter's
 // text - see loadBookmarkInfo) - text/rtf/md books can omit them (offset is
 // an absolute file position and needs no chapter context).
-bool saveBookmark(const std::string& runtimeBookPath, int offset, int chapterIndex = 0, int totalChapters = 0);
+// textFormat versions how EPUB chapter text was produced, since the offset
+// points into that text (see EReaderApp::kEpubTextFormat).
+bool saveBookmark(const std::string& runtimeBookPath, int offset, int chapterIndex = 0, int totalChapters = 0,
+                  int textFormat = 0);
 
 // Loads bookmark offset; returns 0 when missing. For EPUB books this is only
 // the intra-chapter offset - use loadBookmarkInfo() to also recover which
@@ -39,6 +42,7 @@ struct BookmarkInfo {
     int offset = 0;
     int chapterIndex = 0;
     int totalChapters = 0;
+    int textFormat = 0; // 0 = written before EPUB text was versioned
 };
 BookmarkInfo loadBookmarkInfo(const std::string& runtimeBookPath);
 

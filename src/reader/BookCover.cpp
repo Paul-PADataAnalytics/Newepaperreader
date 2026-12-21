@@ -35,6 +35,8 @@
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_PNG
+#define STBI_ONLY_GIF
+#define STBI_ONLY_BMP
 #define STBI_NO_STDIO
 #define STBI_NO_LINEAR
 #define STBI_NO_HDR
@@ -1062,6 +1064,167 @@ bool busy() {
 
 void clearCache() {
     s_thumbnails.clear();
+}
+
+// ---------------------------------------------------------------------------
+// Pictures inside books
+// ---------------------------------------------------------------------------
+
+namespace {
+
+bool readExact(EpubParser& epub, void* stream, uint8_t* out, size_t n) {
+    size_t got = 0;
+    while (got < n) {
+        const size_t r = epub.readStream(stream, out + got, n - got);
+        if (r == 0) return false;
+        got += r;
+    }
+    return true;
+}
+
+bool skipBytes(EpubParser& epub, void* stream, size_t n) {
+    uint8_t scratch[256];
+    while (n > 0) {
+        const size_t chunk = std::min(n, sizeof(scratch));
+        if (!readExact(epub, stream, scratch, chunk)) return false;
+        n -= chunk;
+    }
+    return true;
+}
+
+// Reads just enough of the file to find its pixel size.
+bool streamImageSize(EpubParser& epub, void* stream, int& w, int& h) {
+    uint8_t head[26];
+    if (!readExact(epub, stream, head, 2)) return false;
+    if (head[0] == 0xFF && head[1] == 0xD8) {
+        // JPEG: walk the segments up to a start-of-frame marker.
+        for (int segments = 0; segments < 500; ++segments) {
+            uint8_t marker[2];
+            if (!readExact(epub, stream, marker, 2) || marker[0] != 0xFF) return false;
+            while (marker[1] == 0xFF) {
+                if (!readExact(epub, stream, &marker[1], 1)) return false;
+            }
+            const uint8_t m = marker[1];
+            if (m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7)) continue;
+            uint8_t length[2];
+            if (!readExact(epub, stream, length, 2)) return false;
+            const size_t segment = ((size_t)length[0] << 8) | length[1];
+            if (segment < 2) return false;
+            if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) {
+                uint8_t frame[5];
+                if (!readExact(epub, stream, frame, 5)) return false;
+                h = (frame[1] << 8) | frame[2];
+                w = (frame[3] << 8) | frame[4];
+                return w > 0 && h > 0;
+            }
+            if (!skipBytes(epub, stream, segment - 2)) return false;
+        }
+        return false;
+    }
+    if (!readExact(epub, stream, head + 2, 24)) return false;
+    if (memcmp(head, "\x89PNG", 4) == 0) {
+        w = (int)((uint32_t)head[16] << 24 | (uint32_t)head[17] << 16 | head[18] << 8 | head[19]);
+        h = (int)((uint32_t)head[20] << 24 | (uint32_t)head[21] << 16 | head[22] << 8 | head[23]);
+        return w > 0 && h > 0;
+    }
+    if (memcmp(head, "GIF8", 4) == 0) {
+        w = head[6] | (head[7] << 8);
+        h = head[8] | (head[9] << 8);
+        return w > 0 && h > 0;
+    }
+    if (head[0] == 'B' && head[1] == 'M') {
+        w = (int)(head[18] | head[19] << 8 | head[20] << 16 | (uint32_t)head[21] << 24);
+        h = std::abs((int)(head[22] | head[23] << 8 | head[24] << 16 | (uint32_t)head[25] << 24));
+        return w > 0 && h > 0;
+    }
+    return false;
+}
+
+// Decodes a picture to grey, transparent areas on white (line art and
+// decorations are often transparent PNG/GIF).
+bool decodeBookImage(EpubParser& epub, const std::string& entry, int boxW, int boxH, Grey& image) {
+    if (decodeJpegStream(epub, entry, boxW, boxH, image) == DecodeResult::OK) return true;
+    size_t length = 0;
+    char* bytes = epub.getFileContent(entry, length);
+    if (!bytes) return false;
+    const stbi_uc* data = reinterpret_cast<const stbi_uc*>(bytes);
+    bool ok = false;
+    if (length > 2 && data[0] == 0xFF && data[1] == 0xD8) {
+        free(bytes);
+        const char* method = "";
+        return decodeInMemory(epub, entry, image, method);
+    }
+    int w = 0, h = 0, components = 0;
+    if (stbi_info_from_memory(data, (int)length, &w, &h, &components) && w > 0 && h > 0 &&
+        (uint64_t)w * h <= kMaxDecodedPixels && enoughMemory(stbBudget(w, h, 2, false) + length)) {
+        stbi_uc* pixels = stbi_load_from_memory(data, (int)length, &w, &h, &components, 2);
+        if (pixels) {
+            image.w = w;
+            image.h = h;
+            image.px.resize((size_t)w * h);
+            for (size_t i = 0; i < image.px.size(); ++i) {
+                const int grey = pixels[i * 2], alpha = pixels[i * 2 + 1];
+                image.px[i] = (uint8_t)((grey * alpha + 255 * (255 - alpha)) / 255);
+            }
+            stbi_image_free(pixels);
+            ok = true;
+        }
+    }
+    free(bytes);
+    return ok;
+}
+
+struct BookImageSlot {
+    std::string key;
+    Packed image;
+};
+std::list<BookImageSlot> s_bookImages;
+constexpr size_t kMaxBookImages = 3;
+
+} // namespace
+
+bool imageSize(EpubParser& epub, const std::string& entry, int& w, int& h) {
+    size_t size = 0;
+    void* stream = epub.openStream(entry, size);
+    if (!stream) return false;
+    const bool ok = streamImageSize(epub, stream, w, h);
+    epub.closeStream(stream);
+    return ok;
+}
+
+bool drawBookImage(EpubParser& epub, const std::string& entry, uint8_t* framebuffer, int x, int y, int w, int h) {
+    if (!framebuffer || w <= 0 || h <= 0 || w > 2048 || h > 2048) return false;
+    const std::string key = entry + "|" + std::to_string(w) + "x" + std::to_string(h);
+    auto it = s_bookImages.begin();
+    while (it != s_bookImages.end() && it->key != key) ++it;
+    if (it == s_bookImages.end()) {
+        Grey decoded;
+        if (!decodeBookImage(epub, entry, w, h, decoded)) return false;
+        Packed packed = dither(resize(decoded, w, h));
+        if (packed.w != w || packed.h != h) return false;
+        if (s_bookImages.size() >= kMaxBookImages) s_bookImages.pop_back();
+        BookImageSlot slot;
+        slot.key = key;
+        slot.image = std::move(packed);
+        s_bookImages.push_front(std::move(slot));
+        it = s_bookImages.begin();
+    } else {
+        s_bookImages.splice(s_bookImages.begin(), s_bookImages, it);
+        it = s_bookImages.begin();
+    }
+    uint8_t map[16];
+    buildLevelMap(map);
+    const Packed& image = it->image;
+    for (int cy = 0; cy < image.h; ++cy) {
+        for (int cx = 0; cx < image.w; ++cx) {
+            DisplayHAL::setPixel(x + cx, y + cy, map[image.at(cx, cy)], framebuffer);
+        }
+    }
+    return true;
+}
+
+void clearBookImages() {
+    s_bookImages.clear();
 }
 
 } // namespace BookCover

@@ -245,6 +245,7 @@ void EpubParser::close() {
     m_filepath.clear();
     m_manifest.clear();
     m_spine.clear();
+    m_linear.clear();
     m_navPath.clear();
     m_ncxPath.clear();
     m_opfPath.clear();
@@ -259,7 +260,8 @@ std::vector<std::string> EpubParser::getChapterList() const {
     return m_spine;
 }
 
-char* EpubParser::getFileContent(const std::string& internalPath, size_t& outSize) {
+char* EpubParser::getFileContent(const std::string& internalPath, size_t& outSize,
+                                 size_t maxBytes) {
     outSize = 0;
     if (!m_archive) return nullptr;
 
@@ -270,8 +272,8 @@ char* EpubParser::getFileContent(const std::string& internalPath, size_t& outSiz
     const mz_uint index = static_cast<mz_uint>(located);
     mz_zip_archive_file_stat stat;
     if (!mz_zip_reader_file_stat(&archive, index, &stat) ||
-        stat.m_uncomp_size > 4 * 1024 * 1024 ||
-        stat.m_comp_size > 4 * 1024 * 1024) {
+        stat.m_uncomp_size > maxBytes ||
+        stat.m_comp_size > maxBytes) {
         return nullptr;
     }
 
@@ -424,7 +426,11 @@ bool EpubParser::parseOpf(bool includeNavigation) {
         const char* idref = itemref->Attribute("idref");
         if (!idref) continue;
         const auto item = m_manifest.find(idref);
-        if (item != m_manifest.end()) m_spine.push_back(item->second);
+        if (item != m_manifest.end()) {
+            m_spine.push_back(item->second);
+            const char* linear = itemref->Attribute("linear");
+            m_linear.push_back(!(linear && lowercase(linear) == "no"));
+        }
     }
     if (m_coverPagePath.empty() && !m_spine.empty()) {
         // Calibre and many publishers open the book with an unnamed-but-
@@ -495,7 +501,7 @@ std::vector<EpubParser::TocEntry> EpubParser::readToc() {
         TocEntry entry;
         entry.title = collapseSpaces(label);
         const char* hash = strchr(href, '#');
-        if (hash && hash[1]) entry.fragment = hash + 1;
+        if (hash && hash[1]) entry.fragment = decodePath(hash + 1);
         entry.spineIndex = spine->second;
         entry.depth = depth;
         toc.push_back(entry);

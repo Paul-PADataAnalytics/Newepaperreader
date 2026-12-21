@@ -22,6 +22,11 @@ public:
     // Get the list of chapters (HTML/XHTML files) in reading order (spine)
     // The paths returned are relative to the root of the EPUB archive.
     std::vector<std::string> getChapterList() const;
+    // False for spine items marked linear="no" (pop-up notes, answer keys):
+    // reachable from links but skipped when paging through the book.
+    bool isLinear(int index) const {
+        return index < 0 || index >= (int)m_linear.size() || m_linear[index];
+    }
 
     struct TocEntry {
         std::string title;
@@ -50,7 +55,8 @@ public:
     const std::string& getAuthor() const { return m_author; }
 
     // Extract a specific file's content from the EPUB archive into memory
-    char* getFileContent(const std::string& internalPath, size_t& outSize);
+    char* getFileContent(const std::string& internalPath, size_t& outSize,
+                         size_t maxBytes = 4 * 1024 * 1024);
 
     // Incremental reads of one archive entry, so large images can be decoded
     // without holding the whole (compressed or inflated) file in memory.
@@ -68,6 +74,7 @@ private:
     
     std::map<std::string, std::string> m_manifest; // id -> href
     std::vector<std::string> m_spine; // Ordered list of hrefs (resolved to root paths)
+    std::vector<bool> m_linear;       // parallel to m_spine
     std::string m_navPath;
     std::string m_ncxPath;
     std::string m_coverPath;

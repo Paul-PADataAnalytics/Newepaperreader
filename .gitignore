@@ -19,3 +19,6 @@ client_secret*.json
 
 # Public-domain demo books bundled into the web simulator.
 !tools/web_demo/library/*.epub
+
+# Synthetic EPUB used for reader integration and device tests.
+!tests/fixtures/rich-feature-test.epub

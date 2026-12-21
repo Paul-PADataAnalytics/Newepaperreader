@@ -24,7 +24,7 @@ Settings are saved to `/data/settings.json` and survive sleep and reboots. Four 
 | | Idle light sleep | Allow the low-power idle mode. BLE or Wi-Fi activity keeps the device awake; turn this off when debugging sleep behavior. |
 | | Sleep screen | Pictures from `/images` or a book & battery card |
 | | Battery | Voltage, percentage and USB state |
-| | Sleep now | Same as pressing the side button |
+| | Sleep now | Same as the Sleep tile on the home screen |
 | Bluetooth | Bluetooth sync | Companion app link on/off, live status and transfer progress |
 | About | | Firmware, memory, SD card space, uptime |
 

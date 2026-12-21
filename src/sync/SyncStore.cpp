@@ -211,8 +211,8 @@ static bool writeSmallFile(const char* sdPath, const std::string& data) {
     return ok;
 }
 
-std::map<std::string, std::string> loadTodoEdits() {
-    std::map<std::string, std::string> edits;
+std::map<std::string, PendingTodoEdit> loadTodoEdits() {
+    std::map<std::string, PendingTodoEdit> edits;
     std::string data;
     if (!readSmallFile(kEditsPath, data)) return edits;
     forEachLine(data.data(), data.size(), [&](size_t off, size_t len) {
@@ -221,12 +221,30 @@ std::map<std::string, std::string> loadTodoEdits() {
         std::string src = doc["src"] | "";
         std::string id = doc["id"] | "";
         if (src.empty() || id.empty()) return;
-        edits[editKey(src, id)] = doc["notes"] | "";
+        PendingTodoEdit edit;
+        edit.notesChanged = doc["nup"] | true;
+        edit.notes = doc["notes"] | "";
+        JsonArray subtasks = doc["subs"].as<JsonArray>();
+        if (!subtasks.isNull()) {
+            edit.hasSubtasks = true;
+            for (JsonVariantConst value : subtasks) {
+                JsonArrayConst item = value.as<JsonArrayConst>();
+                if (item.size() < 3) continue;
+                TodoDetail::Subtask sub;
+                sub.id = item[0] | "";
+                sub.value = item[1] | "";
+                sub.checked = item[2] | false;
+                sub.order = item[3] | 0;
+                edit.subtasks.push_back(sub);
+            }
+        }
+        edits[editKey(src, id)] = edit;
     });
     return edits;
 }
 
-bool appendTodoEdit(const std::string& src, const std::string& id, const std::string& notes) {
+bool appendTodoEdit(const std::string& src, const std::string& id,
+                    const TodoDetail& detail, bool notesChanged) {
     uint32_t seq = 0;
     std::string data;
     if (readSmallFile(kEditsPath, data)) {
@@ -241,7 +259,18 @@ bool appendTodoEdit(const std::string& src, const std::string& id, const std::st
     doc["seq"] = seq + 1;
     doc["src"] = src;
     doc["id"] = id;
-    doc["notes"] = notes;
+    doc["nup"] = notesChanged;
+    if (notesChanged) doc["notes"] = detail.notes;
+    if (!detail.subtasks.empty()) {
+        JsonArray subtasks = doc["subs"].to<JsonArray>();
+        for (const auto& sub : detail.subtasks) {
+            JsonArray item = subtasks.add<JsonArray>();
+            item.add(sub.id);
+            item.add(sub.value);
+            item.add(sub.checked);
+            item.add(sub.order);
+        }
+    }
     doc["ts"] = (uint32_t)time(nullptr);
     std::string line;
     serializeJson(doc, line);
@@ -339,10 +368,29 @@ TodoDetail TodoStore::detail(size_t i) const {
     d.pri = doc["pri"] | "";
     d.notes = doc["notes"] | "";
     d.done = doc["done"] | false;
-    d.readOnly = doc["ro"] | false;
+    d.notesReadOnly = doc["ro"] | false;
+    d.subtasksReadOnly = doc["sro"] | false;
+    JsonArray subtasks = doc["subs"].as<JsonArray>();
+    if (!subtasks.isNull()) {
+        for (JsonVariantConst value : subtasks) {
+            JsonArrayConst item = value.as<JsonArrayConst>();
+            if (item.size() < 3) continue;
+            TodoDetail::Subtask sub;
+            sub.id = item[0] | "";
+            sub.value = item[1] | "";
+            sub.checked = item[2] | false;
+            sub.order = item[3] | 0;
+            d.subtasks.push_back(sub);
+        }
+        std::stable_sort(d.subtasks.begin(), d.subtasks.end(),
+                         [](const TodoDetail::Subtask& a, const TodoDetail::Subtask& b) {
+                             return a.order < b.order;
+                         });
+    }
     auto e = m_edits.find(editKey(d.src, d.id));
     if (e != m_edits.end()) {
-        d.notes = e->second;
+        if (e->second.notesChanged) d.notes = e->second.notes;
+        if (e->second.hasSubtasks) d.subtasks = e->second.subtasks;
         d.editedLocally = true;
     }
     return d;
@@ -350,9 +398,30 @@ TodoDetail TodoStore::detail(size_t i) const {
 
 bool TodoStore::saveNotes(size_t i, const std::string& notes) {
     TodoDetail d = detail(i);
-    if (!d.editable() || d.id.empty()) return false;
-    if (!appendTodoEdit(d.src, d.id, notes)) return false;
-    m_edits[editKey(d.src, d.id)] = notes;
+    if (!d.editableNotes() || d.id.empty()) return false;
+    d.notes = notes;
+    if (!appendTodoEdit(d.src, d.id, d, true)) return false;
+    PendingTodoEdit& edit = m_edits[editKey(d.src, d.id)];
+    edit.notesChanged = true;
+    edit.notes = notes;
+    edit.hasSubtasks = !d.subtasks.empty();
+    edit.subtasks = d.subtasks;
+    return true;
+}
+
+bool TodoStore::setSubtaskChecked(size_t i, size_t subtask, bool checked) {
+    TodoDetail d = detail(i);
+    if (!d.editableSubtasks() || d.id.empty() || subtask >= d.subtasks.size()) return false;
+    d.subtasks[subtask].checked = checked;
+    const std::string key = editKey(d.src, d.id);
+    auto existing = m_edits.find(key);
+    const bool notesChanged = existing != m_edits.end() && existing->second.notesChanged;
+    if (!appendTodoEdit(d.src, d.id, d, notesChanged)) return false;
+    PendingTodoEdit& edit = m_edits[key];
+    edit.notesChanged = notesChanged;
+    if (notesChanged) edit.notes = d.notes;
+    edit.hasSubtasks = true;
+    edit.subtasks = d.subtasks;
     return true;
 }
 

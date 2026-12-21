@@ -87,6 +87,7 @@ private:
     bool m_catalogDirty = false;
     bool m_libraryListComplete = true; // false after a partial/failed walk
     bool m_coverWorkBusy = false;
+    uint32_t m_libraryRevision = 0;
     char* m_currentBookText = nullptr;
     size_t m_currentBookTextLen = 0;
     int m_currentReadingOffset = 0;
@@ -167,6 +168,7 @@ private:
     void drawReadingMenu();
     int libraryRowsPerPage() const;
     void updateLibraryItems();
+    void rescanLibraryNow();
     // Full recursive SD scan - only called when a cached index isn't usable
     // (see AppStorage::loadLibraryIndex). Populates m_libraryFiles, collects
     // the .bmk bookmark files it saw, and persists the book list so most

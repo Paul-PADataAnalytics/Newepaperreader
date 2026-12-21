@@ -55,10 +55,27 @@ struct TodoDetail {
     std::string due;   // YYYY-MM-DD or ""
     std::string pri;
     std::string notes; // with any pending local edit applied
+    struct Subtask {
+        std::string id;
+        std::string value;
+        bool checked = false;
+        int order = 0;
+    };
+    std::vector<Subtask> subtasks;
     bool done = false;
     bool editedLocally = false; // notes changed on the device, not yet pushed
-    bool readOnly = false;      // "ro": encrypted or trimmed notes on the server
-    bool editable() const { return src == "nt" && !readOnly; }
+    bool notesReadOnly = false;
+    bool subtasksReadOnly = false;
+    bool editableNotes() const { return src == "nt" && !notesReadOnly; }
+    bool editableSubtasks() const { return src == "nt" && !subtasksReadOnly; }
+    bool editable() const { return editableNotes(); }
+};
+
+struct PendingTodoEdit {
+    bool notesChanged = false;
+    std::string notes;
+    std::vector<TodoDetail::Subtask> subtasks;
+    bool hasSubtasks = false;
 };
 
 class TodoStore {
@@ -85,6 +102,7 @@ public:
     // Records a note edit: shown immediately on the device, pushed to
     // NootTask by the phone on the next sync.
     bool saveNotes(size_t i, const std::string& notes);
+    bool setSubtaskChecked(size_t i, size_t subtask, bool checked);
 
 private:
     struct Item {
@@ -96,17 +114,18 @@ private:
     char* m_buf = nullptr;
     size_t m_len = 0;
     std::vector<Item> m_items;
-    std::map<std::string, std::string> m_edits; // "src:id" -> notes
+    std::map<std::string, PendingTodoEdit> m_edits; // "src:id" -> latest edit
     uint32_t m_syncedAt = 0;
     void release();
     std::string field(size_t i, const char* key) const;
 };
 
 // Edits file, shared with AppComm.
-bool appendTodoEdit(const std::string& src, const std::string& id, const std::string& notes);
+bool appendTodoEdit(const std::string& src, const std::string& id, const TodoDetail& detail,
+                    bool notesChanged);
 // Drops edits with seq <= upTo; returns how many remain.
 int dropTodoEditsUpTo(uint32_t upTo);
-std::map<std::string, std::string> loadTodoEdits();
+std::map<std::string, PendingTodoEdit> loadTodoEdits();
 // SD-root path of the edits file the phone may read.
 const char* todoEditsPath();
 // Reads a whole (small) file by SD-root path; false when missing.

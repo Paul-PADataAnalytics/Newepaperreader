@@ -9,6 +9,7 @@
 #include "ui/UIKit.h"
 #include "SystemSettings.h"
 #include "EBookmarkManager.h"
+#include "AppComm.h"
 #include "PowerManager.h"
 #include <cstring>
 #include <algorithm>
@@ -247,8 +248,7 @@ void EReaderApp::onCreate() {
     m_menuOpen = false;
     m_chapterPopup = false;
 
-    // Feedback before any SD work (cache check, per-book bookmark reads).
-    drawOpeningLibraryScreen();
+    m_libraryRevision = AppComm::libraryRevision();
     updateLibraryItems();
 }
 
@@ -269,7 +269,7 @@ void EReaderApp::onDestroy() {
     restoreTypographyDefaults();
     if (m_catalogDirty) LibraryCatalog::save(m_records);
     if (m_coverWorkBusy) {
-        PowerManager::setBusy(false);
+        PowerManager::setBusy(PowerManager::BUSY_COVER_DECODE, false);
         m_coverWorkBusy = false;
     }
 }
@@ -295,11 +295,6 @@ void EReaderApp::drawOpeningLibraryScreen() {
 }
 
 void EReaderApp::updateLibraryItems() {
-    // A persisted scan is only trusted across a sleep-resume (or after this
-    // boot already scanned) with no content changes since - see
-    // AppStorage::loadLibraryIndex. Otherwise walk /books again; the walk is
-    // cheap now (one pass over the directory records) and per-book details
-    // come from LibraryCatalog, so only new or changed books are opened.
     const uint32_t start = millis();
     AppStorage::LibraryIndex cached = AppStorage::loadLibraryIndex("/books");
     std::unordered_map<std::string, FileInfo> bookmarkFiles;
@@ -320,12 +315,26 @@ void EReaderApp::updateLibraryItems() {
         printf("[EReader] Index cache hit: %zu books loaded in %ums\n",
                cached.entries.size(), (unsigned)(millis() - start));
     } else {
+        drawOpeningLibraryScreen();
         rescanLibraryFromDisk(bookmarkFiles);
         m_libraryListComplete = m_fileBrowser.scanSucceeded();
     }
 
     syncLibraryCatalog(walked ? &bookmarkFiles : nullptr, "");
+    m_libraryRevision = AppComm::libraryRevision();
     printf("[EReader] Library ready in %ums\n", (unsigned)(millis() - start));
+}
+
+void EReaderApp::rescanLibraryNow() {
+    BookCover::cancelPending();
+    AppStorage::markLibraryDirty();
+    drawOpeningLibraryScreen();
+    std::unordered_map<std::string, FileInfo> bookmarkFiles;
+    rescanLibraryFromDisk(bookmarkFiles);
+    m_libraryListComplete = m_fileBrowser.scanSucceeded();
+    syncLibraryCatalog(&bookmarkFiles, "");
+    m_libraryRevision = AppComm::libraryRevision();
+    drawLibrary();
 }
 
 void EReaderApp::rescanLibraryFromDisk(std::unordered_map<std::string, FileInfo>& bookmarkFiles) {
@@ -372,7 +381,9 @@ void EReaderApp::rescanLibraryFromDisk(std::unordered_map<std::string, FileInfo>
     // Never persist a partial scan: an inaccessible directory or depth limit
     // must not make missing books disappear from every later cached launch.
     if (m_fileBrowser.scanSucceeded()) {
-        AppStorage::saveLibraryIndex("/books", indexEntries);
+        if (AppStorage::saveLibraryIndex("/books", indexEntries)) {
+            AppComm::libraryIndexUpdated();
+        }
     }
     printf("[EReader] Disk scan: %ums, %zu books, %d entries checked, complete=%d\n",
            (unsigned)(millis() - scanStart), indexEntries.size(), entries,
@@ -546,6 +557,14 @@ void EReaderApp::requestCurrentBookCover() {
 }
 
 void EReaderApp::update() {
+    const uint32_t libraryRevision = AppComm::libraryRevision();
+    if (m_state == STATE_LIB && libraryRevision != m_libraryRevision) {
+        m_libraryRevision = libraryRevision;
+        updateLibraryItems();
+        drawLibrary();
+        return;
+    }
+
     BookCover::pump();
     std::string id;
     BookCover::State state;
@@ -583,7 +602,7 @@ void EReaderApp::update() {
     // Keep the CPU out of light sleep while covers decode in the background.
     if (coversBusy != m_coverWorkBusy) {
         m_coverWorkBusy = coversBusy;
-        PowerManager::setBusy(coversBusy);
+        PowerManager::setBusy(PowerManager::BUSY_COVER_DECODE, coversBusy);
     }
 }
 
@@ -608,7 +627,7 @@ void EReaderApp::drawLibrary() {
     UIFramework::performFullScreenDraw(framebuffer, [this, perPage, pages]() {
         std::string title = "Library";
         if (!m_parsedLibraryItems.empty()) title += "  (" + std::to_string(m_parsedLibraryItems.size()) + ")";
-        header(title, true);
+        header(title, true, "Scan");
 
         int sel = s_librarySort == LibrarySort::TITLE ? 1 : (s_librarySort == LibrarySort::AUTHOR ? 2 : 0);
         segmented(kSortRect, {kSortLabels[0], kSortLabels[1], kSortLabels[2]}, sel, FONT_BODY);
@@ -1204,6 +1223,10 @@ void EReaderApp::openBookAtRuntimePath(const std::string& path) {
 
 void EReaderApp::handleTouch(int x, int y) {
     if (m_state == STATE_LIB) {
+        if (hitHeaderAction(x, y, "Scan")) {
+            rescanLibraryNow();
+            return;
+        }
         int seg = hitSegmented(kSortRect, 3, x, y);
         if (seg >= 0) {
             LibrarySort next = seg == 0 ? LibrarySort::COMPLETION : (seg == 1 ? LibrarySort::TITLE : LibrarySort::AUTHOR);

@@ -423,9 +423,9 @@ uint32_t CalendarApp::msUntilUpdate() const { return AppComm::isInitialized() ? 
 // Sleep screen
 // ---------------------------------------------------------------------------
 
-bool CalendarApp::drawSleepScreen() {
+static bool drawCalendarSleepScreen(const SyncStore::CalendarStore& store) {
     const bool clock = SyncStore::clockValid();
-    const int today = clock ? SyncStore::todayKey() : m_store.nextDayWithEvents(19700101, 400000);
+    const int today = clock ? SyncStore::todayKey() : store.nextDayWithEvents(19700101, 400000);
     const int battery = DisplayHAL::getBatteryPercent();
     UIFramework::performFullScreenDraw(framebuffer, [&]() {
         int y = 26;
@@ -446,7 +446,7 @@ bool CalendarApp::drawSleepScreen() {
         if (today) {
             int day = today;
             for (int n = 0; n < 60 && day && !truncated; n++) {
-                std::vector<size_t> evs = m_store.eventsOn(day);
+                std::vector<size_t> evs = store.eventsOn(day);
                 if (!evs.empty() || day == today) {
                     if (y + DAY_H + 70 > bottom) {
                         truncated = true;
@@ -463,14 +463,14 @@ bool CalendarApp::drawSleepScreen() {
                             truncated = true;
                             break;
                         }
-                        eventRow(y, 76, m_store.detail(e), day, FONT_BODY);
+                        eventRow(y, 76, store.detail(e), day, FONT_BODY);
                         y += 76;
                     }
                 }
-                day = m_store.nextDayWithEvents(SyncStore::addDays(day, 1), 60);
+                day = store.nextDayWithEvents(SyncStore::addDays(day, 1), 60);
             }
         }
-        if (m_store.empty()) {
+        if (store.empty()) {
             textWrapped("No events synced yet. Connect the NER Companion app to sync your Google Calendar.",
                         MARGIN, y + 20, W - 2 * MARGIN, FONT_SMALL + 2, DARK, 4, 6);
         } else if (truncated) {
@@ -478,18 +478,34 @@ bool CalendarApp::drawSleepScreen() {
         }
 
         hRule(H - 96, LIGHT, MARGIN * 3, W - MARGIN * 3, 2);
-        textCentered("Sleeping  \xC2\xB7  press the side button to wake", W / 2, H - 82, FONT_CAPTION, DARK);
-        textCentered(std::to_string(battery) + "%  \xC2\xB7  calendar synced " + SyncStore::stampLabel(m_store.syncedAt()),
+        textCentered("Sleeping  \xC2\xB7  press the BOOT button to wake", W / 2, H - 82, FONT_CAPTION, DARK);
+        textCentered(std::to_string(battery) + "%  \xC2\xB7  calendar synced " + SyncStore::stampLabel(store.syncedAt()),
                      W / 2, H - 48, FONT_CAPTION, DARK);
     });
     return true;
 }
 
-uint32_t CalendarApp::sleepScreenRefreshSec() const {
+bool CalendarApp::drawSleepScreen() {
+    return drawCalendarSleepScreen(m_store);
+}
+
+bool CalendarApp::drawUpcomingSleepScreen() {
+    SyncStore::CalendarStore store;
+    if (!store.load() || store.empty()) return false;
+    const int today = SyncStore::clockValid() ? SyncStore::todayKey() : 19700101;
+    if (!store.nextDayWithEvents(today, 400000)) return false;
+    return drawCalendarSleepScreen(store);
+}
+
+uint32_t CalendarApp::upcomingSleepScreenRefreshSec() {
     if (!SyncStore::clockValid()) return 0;
     time_t now = time(nullptr);
     time_t midnight = SyncStore::dayStart(SyncStore::addDays(SyncStore::todayKey(), 1));
     long secs = (long)(midnight - now) + 90;
     if (secs < 60) secs = 60;
     return (uint32_t)secs;
+}
+
+uint32_t CalendarApp::sleepScreenRefreshSec() const {
+    return upcomingSleepScreenRefreshSec();
 }

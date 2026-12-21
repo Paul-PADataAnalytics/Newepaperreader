@@ -73,6 +73,6 @@ firmware changes.
 
 This is the actual firmware UI and application code, but not an ESP32 or
 e-paper hardware emulator. Display, touch, battery, clock, storage and other
-device services use native-test mocks. Wi-Fi, BLE, the physical side button,
+device services use native-test mocks. Wi-Fi, BLE, the physical power button,
 deep sleep and e-paper refresh behaviour (ghosting, flashing) are not
 simulated. A browser with WebAssembly support is required.

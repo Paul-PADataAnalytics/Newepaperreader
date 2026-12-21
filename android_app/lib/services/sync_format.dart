@@ -19,7 +19,8 @@ int _cmpText(String a, String b) {
 /// Sorted by src (nt first), list name, not-done before done, due date
 /// (undated last), then title.
 List<TodoItem> sortTodos(Iterable<TodoItem> items) {
-  int srcRank(String s) => s == kSourceNootTask ? 0 : (s == kSourceGoogleTasks ? 1 : 2);
+  int srcRank(String s) =>
+      s == kSourceNootTask ? 0 : (s == kSourceGoogleTasks ? 1 : 2);
   final list = items.toList();
   list.sort((a, b) {
     var c = srcRank(a.src).compareTo(srcRank(b.src));
@@ -78,11 +79,37 @@ Map<String, dynamic> _fitLine(Map<String, dynamic> m, List<String> shrinkable) {
         break;
       }
       // Escaping makes the encoded value larger than the raw one: scale down.
-      final target = (utf8.encode(value).length * room / encodedValue).floor() - 8;
+      final target =
+          (utf8.encode(value).length * room / encodedValue).floor() - 8;
       m[key] = truncateUtf8(value, target);
     }
   }
   return m;
+}
+
+void _fitSubtasks(Map<String, dynamic> m) {
+  while (_lineBytes(m) > kMaxLineBytes) {
+    final subtasks = m['subs'];
+    if (subtasks is! List<dynamic>) break;
+    var changed = false;
+    for (var i = 0; i < subtasks.length; i++) {
+      final item = subtasks[i];
+      if (item is! List<dynamic> ||
+          item.length < 2 ||
+          item[1] is! String ||
+          (item[1] as String).isEmpty) {
+        continue;
+      }
+      final value = item[1] as String;
+      item[1] = truncateUtf8(value, utf8.encode(value).length ~/ 2);
+      changed = true;
+    }
+    if (!changed) break;
+  }
+  if (_lineBytes(m) > kMaxLineBytes) {
+    m.remove('subs');
+    m['sro'] = true;
+  }
 }
 
 /// The wire object for one todo item (key order as in the spec).
@@ -97,13 +124,25 @@ Map<String, dynamic> todoWireJson(TodoItem t) {
     if (t.due != null && t.due!.isNotEmpty) 'due': t.due,
     if (t.pri != null && t.pri!.isNotEmpty) 'pri': t.pri,
     if (t.notes != null && t.notes!.isNotEmpty) 'notes': t.notes,
+    if (t.subtasks.isNotEmpty)
+      'subs': t.subtasks
+          .map((item) => [item.id, item.value, item.checked, item.order])
+          .toList(),
     if (t.src == kSourceNootTask && !t.notesEditable) 'ro': true,
+    if (t.src == kSourceNootTask && !t.subtasksEditable) 'sro': true,
   };
   _fitLine(m, const ['notes', 'title', 'list']);
   // Editing trimmed notes on the device would overwrite the full text.
-  if (t.src == kSourceNootTask && m['ro'] != true && m['notes'] != t.notes && t.notes != null) {
+  if (t.src == kSourceNootTask &&
+      m['ro'] != true &&
+      m['notes'] != t.notes &&
+      t.notes != null) {
     m['ro'] = true;
     _fitLine(m, const ['notes', 'title', 'list']);
+  }
+  _fitSubtasks(m);
+  if (_lineBytes(m) > kMaxLineBytes) {
+    throw StateError('Todo ${t.id} exceeds the sync line limit');
   }
   return m;
 }
@@ -136,7 +175,9 @@ List<CalendarEvent> sortEvents(Iterable<CalendarEvent> events) {
 }
 
 Map<String, dynamic> eventWireJson(CalendarEvent e) {
-  final desc = e.desc == null ? null : truncateChars(e.desc!, kMaxEventDescChars);
+  final desc = e.desc == null
+      ? null
+      : truncateChars(e.desc!, kMaxEventDescChars);
   final m = <String, dynamic>{
     'k': 'ev',
     'id': e.id,
@@ -157,7 +198,12 @@ Map<String, dynamic> eventWireJson(CalendarEvent e) {
 }
 
 /// Contents of /data/calendar.jsonl for the window [from]..[to] (unix s).
-String buildCalendarJsonl(Iterable<CalendarEvent> events, int ts, int from, int to) {
+String buildCalendarJsonl(
+  Iterable<CalendarEvent> events,
+  int ts,
+  int from,
+  int to,
+) {
   final b = StringBuffer()
     ..write(jsonEncode({'k': 'meta', 'v': 1, 'ts': ts, 'from': from, 'to': to}))
     ..write('\n');
@@ -186,7 +232,11 @@ int? parseDateToDayInt(String? s) {
 int? inclusiveEndDay(int startDay, String? exclusiveEnd) {
   final end = parseDateToDayInt(exclusiveEnd);
   if (end == null || end <= startDay) return startDay;
-  final d = DateTime.utc(end ~/ 10000, (end ~/ 100) % 100, end % 100).subtract(const Duration(days: 1));
+  final d = DateTime.utc(
+    end ~/ 10000,
+    (end ~/ 100) % 100,
+    end % 100,
+  ).subtract(const Duration(days: 1));
   final last = dayInt(d);
   return last < startDay ? startDay : last;
 }
@@ -250,14 +300,37 @@ TodoEditBatch parseTodoEdits(String content) {
       minSeq: prev == null ? s : (prev.minSeq < s ? prev.minSeq : s),
       src: m['src'] is String ? m['src'] as String : kSourceNootTask,
       id: id,
-      notes: m['notes'] is String ? m['notes'] as String : '',
+      notes: m['notes'] is String ? m['notes'] as String : null,
+      subtasks: m['subs'] is List
+          ? (m['subs'] as List<dynamic>)
+                .whereType<List<dynamic>>()
+                .where((item) => item.length >= 3 && item[0] is String)
+                .map(
+                  (item) => TodoSubtask(
+                    id: item[0] as String,
+                    value: item[1] is String ? item[1] as String : '',
+                    checked: item[2] == true,
+                    order: item.length > 3 && item[3] is num
+                        ? (item[3] as num).toInt()
+                        : 0,
+                  ),
+                )
+                .toList()
+          : null,
       ts: (m['ts'] as num?)?.toInt() ?? 0,
     );
     if (prev == null || s >= prev.seq) {
       latest[id] = edit;
     } else {
       latest[id] = TodoEdit(
-          seq: prev.seq, minSeq: edit.minSeq, src: prev.src, id: id, notes: prev.notes, ts: prev.ts);
+        seq: prev.seq,
+        minSeq: edit.minSeq,
+        src: prev.src,
+        id: id,
+        notes: prev.notes,
+        subtasks: prev.subtasks,
+        ts: prev.ts,
+      );
     }
   }
   return TodoEditBatch(latest, maxSeq, minSeq);

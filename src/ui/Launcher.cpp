@@ -377,7 +377,7 @@ void Launcher::drawMenu() {
             }
         }
 
-        textCentered("Side button: sleep / wake", W / 2, H - 40, FONT_CAPTION, MID);
+        textCentered("BOOT button: sleep / wake", W / 2, H - 40, FONT_CAPTION, MID);
     });
 }
 

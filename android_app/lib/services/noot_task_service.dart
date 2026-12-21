@@ -30,6 +30,10 @@ class NootTaskEncryptedException extends NootTaskException {
   NootTaskEncryptedException() : super('Notes are encrypted');
 }
 
+class NootTaskConflictException extends NootTaskException {
+  NootTaskConflictException() : super('Todo checklist changed on the server');
+}
+
 /// Todos plus categories derived from one listing of the user's noots.
 class NootTaskData {
   final List<TodoItem> todos;
@@ -43,7 +47,9 @@ class NootTaskData {
 const _priorities = {'low', 'medium', 'high'};
 
 List<Map<String, dynamic>> _activities(Map<String, dynamic> noot) =>
-    (noot['activities'] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>().toList();
+    (noot['activities'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
 
 bool _isEncrypted(Map<String, dynamic> activity) {
   final p = activity['properties'];
@@ -64,7 +70,9 @@ String _str(dynamic v) => v is String ? v.trim() : '';
 
 /// Turns the noots returned by `GET /api/noots` into todos and categories.
 NootTaskData parseNootTaskData(List<Map<String, dynamic>> noots) {
-  final live = noots.where((n) => n['deleted'] != true && n['id'] is String).toList();
+  final live = noots
+      .where((n) => n['deleted'] != true && n['id'] is String)
+      .toList();
 
   final parentNames = <String, String>{};
   for (final n in live) {
@@ -79,7 +87,9 @@ NootTaskData parseNootTaskData(List<Map<String, dynamic>> noots) {
     var name = _str(p['name']);
     if (name.isEmpty) name = 'Unnamed category';
     final parent = parentNames[_str(p['parent'])];
-    categoryNames[n['id'] as String] = (parent != null && parent.isNotEmpty) ? '$parent / $name' : name;
+    categoryNames[n['id'] as String] = (parent != null && parent.isNotEmpty)
+        ? '$parent / $name'
+        : name;
   }
 
   final todos = <TodoItem>[];
@@ -106,15 +116,32 @@ NootTaskData parseNootTaskData(List<Map<String, dynamic>> noots) {
       if (dt != null) due = formatLocalDate(dt);
     }
 
-    final hasEncryptedNote = acts.any((a) => a['activityType'] == 'note' && _isEncrypted(a));
+    final hasEncryptedNote = acts.any(
+      (a) => a['activityType'] == 'note' && _isEncrypted(a),
+    );
     final note = _props(acts, 'note');
     final content = note?['content'];
-    final notes = hasEncryptedNote ? null : (content is String && content.isNotEmpty ? content : null);
+    final notes = hasEncryptedNote
+        ? null
+        : (content is String && content.isNotEmpty ? content : null);
+    final hasEncryptedList = acts.any(
+      (a) => a['activityType'] == 'list' && _isEncrypted(a),
+    );
+    final list = _props(acts, 'list');
+    final subtasks = list == null
+        ? <TodoSubtask>[]
+        : (list['items'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(TodoSubtask.fromJson)
+              .toList();
+    subtasks.sort((a, b) => a.order.compareTo(b.order));
 
     var categoryId = kUncategorisedId;
     var categoryName = kUncategorisedName;
     for (final a in acts) {
-      if (a['activityType'] != 'category-assignment' || _isEncrypted(a)) continue;
+      if (a['activityType'] != 'category-assignment' || _isEncrypted(a)) {
+        continue;
+      }
       final p = a['properties'];
       final cid = p is Map ? _str(p['categoryNootId']) : '';
       final name = categoryNames[cid];
@@ -125,40 +152,52 @@ NootTaskData parseNootTaskData(List<Map<String, dynamic>> noots) {
       }
     }
 
-    todos.add(TodoItem(
-      src: kSourceNootTask,
-      id: n['id'] as String,
-      list: categoryName,
-      listId: categoryId,
-      title: title,
-      done: done,
-      due: due,
-      pri: _priorities.contains(priRaw) ? priRaw : null,
-      notes: notes,
-      notesEditable: !hasEncryptedNote,
-    ));
+    todos.add(
+      TodoItem(
+        src: kSourceNootTask,
+        id: n['id'] as String,
+        list: categoryName,
+        listId: categoryId,
+        title: title,
+        done: done,
+        due: due,
+        pri: _priorities.contains(priRaw) ? priRaw : null,
+        notes: notes,
+        notesEditable: !hasEncryptedNote,
+        subtasks: subtasks,
+        subtasksEditable: !hasEncryptedList,
+      ),
+    );
   }
 
-  final categories = categoryNames.entries.map((e) => NootCategory(e.key, e.value)).toList()
-    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  final categories =
+      categoryNames.entries.map((e) => NootCategory(e.key, e.value)).toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   categories.add(const NootCategory(kUncategorisedId, kUncategorisedName));
   return NootTaskData(todos, categories);
 }
 
 /// Returns a copy of [activities] with the note content set to [text]
 /// (appending a markdown note activity if there is none).
-List<Map<String, dynamic>> activitiesWithNotes(List<Map<String, dynamic>> activities, String text) {
+List<Map<String, dynamic>> activitiesWithNotes(
+  List<Map<String, dynamic>> activities,
+  String text,
+) {
   if (activities.any((a) => a['activityType'] == 'note' && _isEncrypted(a))) {
     throw NootTaskEncryptedException();
   }
+
   final out = <Map<String, dynamic>>[];
   var replaced = false;
   for (final a in activities) {
     if (!replaced && a['activityType'] == 'note') {
-      final props = Map<String, dynamic>.from(a['properties'] as Map? ?? const {});
+      final props = Map<String, dynamic>.from(
+        a['properties'] as Map? ?? const {},
+      );
       // Clearing the notes removes a plain note activity entirely, so the
       // noot ends up as if it never had notes.
-      if (text.isEmpty && props.keys.every((k) => k == 'content' || k == 'format')) {
+      if (text.isEmpty &&
+          props.keys.every((k) => k == 'content' || k == 'format')) {
         replaced = true;
         continue;
       }
@@ -178,6 +217,48 @@ List<Map<String, dynamic>> activitiesWithNotes(List<Map<String, dynamic>> activi
     });
   }
   return out;
+}
+
+List<Map<String, dynamic>> activitiesWithTodoEdit(
+  List<Map<String, dynamic>> activities, {
+  String? notes,
+  List<TodoSubtask>? subtasks,
+}) {
+  var result = notes == null
+      ? activities
+      : activitiesWithNotes(activities, notes);
+  if (subtasks == null) return result;
+  if (result.any((a) => a['activityType'] == 'list' && _isEncrypted(a))) {
+    throw NootTaskEncryptedException();
+  }
+  var replaced = false;
+  final serverIds = <String>{};
+  final byId = {for (final item in subtasks) item.id: item};
+  result = result.map((activity) {
+    if (replaced || activity['activityType'] != 'list') return activity;
+    replaced = true;
+    final props = Map<String, dynamic>.from(
+      activity['properties'] as Map? ?? const {},
+    );
+    final serverItems = (props['items'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    serverIds.addAll(
+      serverItems
+          .map((item) => item['id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty),
+    );
+    props['items'] = serverItems.map((item) {
+      final local = byId[item['id']?.toString() ?? ''];
+      if (local == null) return item;
+      return {...item, 'checked': local.checked};
+    }).toList();
+    return {...activity, 'properties': props};
+  }).toList();
+  if (!replaced || byId.keys.any((id) => !serverIds.contains(id))) {
+    throw NootTaskConflictException();
+  }
+  return result;
 }
 
 /// Client for the NootTask REST API (login, todos, note updates).
@@ -225,15 +306,21 @@ class NootTaskService {
 
   Future<void> login(String username, String password) async {
     final r = await _client
-        .post(await _uri('/api/auth/login'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'username': username, 'password': password}))
+        .post(
+          await _uri('/api/auth/login'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'username': username, 'password': password}),
+        )
         .timeout(timeout);
-    if (r.statusCode != 200) throw NootTaskException(_errorFrom(r, 'Login failed'));
+    if (r.statusCode != 200) {
+      throw NootTaskException(_errorFrom(r, 'Login failed'));
+    }
     final j = jsonDecode(r.body) as Map<String, dynamic>;
     final access = _str(j['accessToken']);
     final refresh = _str(j['refreshToken']);
-    if (access.isEmpty || refresh.isEmpty) throw NootTaskException('Login failed: no token returned');
+    if (access.isEmpty || refresh.isEmpty) {
+      throw NootTaskException('Login failed: no token returned');
+    }
     final p = await _prefs;
     await p.setString(_kUser, username);
     await p.setString(_kAccess, access);
@@ -250,21 +337,27 @@ class NootTaskService {
     loggedInUser.value = null;
   }
 
-  Future<String> _refreshToken() => _refreshing ??= _doRefresh().whenComplete(() => _refreshing = null);
+  Future<String> _refreshToken() =>
+      _refreshing ??= _doRefresh().whenComplete(() => _refreshing = null);
 
   Future<String> _doRefresh() async {
     final p = await _prefs;
     final refresh = p.getString(_kRefresh) ?? '';
     if (refresh.isEmpty) throw NootTaskAuthException();
     final r = await _client
-        .post(await _uri('/api/auth/refresh'),
-            headers: {'Content-Type': 'application/json'}, body: jsonEncode({'refreshToken': refresh}))
+        .post(
+          await _uri('/api/auth/refresh'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'refreshToken': refresh}),
+        )
         .timeout(timeout);
     if (r.statusCode == 400 || r.statusCode == 401 || r.statusCode == 403) {
       await _dropTokens();
       throw NootTaskAuthException();
     }
-    if (r.statusCode != 200) throw NootTaskException(_errorFrom(r, 'Token refresh failed'));
+    if (r.statusCode != 200) {
+      throw NootTaskException(_errorFrom(r, 'Token refresh failed'));
+    }
     final j = jsonDecode(r.body) as Map<String, dynamic>;
     final access = _str(j['accessToken']);
     if (access.isEmpty) throw NootTaskAuthException();
@@ -282,7 +375,8 @@ class NootTaskService {
       token = await _refreshToken();
     }
     Future<http.Response> attempt(String t) {
-      final req = http.Request(method, uri)..headers['Authorization'] = 'Bearer $t';
+      final req = http.Request(method, uri)
+        ..headers['Authorization'] = 'Bearer $t';
       if (body != null) {
         req.headers['Content-Type'] = 'application/json';
         req.body = jsonEncode(body);
@@ -304,36 +398,70 @@ class NootTaskService {
   /// Every (non-deleted) noot of the user.
   Future<List<Map<String, dynamic>>> fetchNoots() async {
     final all = <Map<String, dynamic>>[];
-    for (var offset = 0;; offset += _pageSize) {
-      final r = await _send('GET', await _uri('/api/noots', {'limit': '$_pageSize', 'offset': '$offset'}));
-      if (r.statusCode != 200) throw NootTaskException(_errorFrom(r, 'Could not load todos'));
-      final page = ((jsonDecode(r.body) as Map<String, dynamic>)['noots'] as List<dynamic>? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .toList();
+    for (var offset = 0; ; offset += _pageSize) {
+      final r = await _send(
+        'GET',
+        await _uri('/api/noots', {'limit': '$_pageSize', 'offset': '$offset'}),
+      );
+      if (r.statusCode != 200) {
+        throw NootTaskException(_errorFrom(r, 'Could not load todos'));
+      }
+      final page =
+          ((jsonDecode(r.body) as Map<String, dynamic>)['noots']
+                      as List<dynamic>? ??
+                  const [])
+              .whereType<Map<String, dynamic>>()
+              .toList();
       all.addAll(page);
       if (page.length < _pageSize) break;
     }
     return all;
   }
 
-  Future<NootTaskData> fetchData() async => parseNootTaskData(await fetchNoots());
+  Future<NootTaskData> fetchData() async =>
+      parseNootTaskData(await fetchNoots());
 
   Future<List<TodoItem>> fetchTodos() async => (await fetchData()).todos;
 
-  Future<List<NootCategory>> fetchCategories() async => (await fetchData()).categories;
+  Future<List<NootCategory>> fetchCategories() async =>
+      (await fetchData()).categories;
 
   /// Replaces the notes of todo [id] with [text].
   Future<void> updateNotes(String id, String text) async {
+    await updateTodo(id, notes: text);
+  }
+
+  /// Applies a note edit and/or checked-state edit while preserving all other
+  /// NootTask activities and server-side checklist metadata.
+  Future<void> updateTodo(
+    String id, {
+    String? notes,
+    List<TodoSubtask>? subtasks,
+  }) async {
     final path = '/api/noots/${Uri.encodeComponent(id)}';
     final r = await _send('GET', await _uri(path));
     if (r.statusCode == 404) throw NootTaskNotFoundException(id);
-    if (r.statusCode != 200) throw NootTaskException(_errorFrom(r, 'Could not load noot'));
+    if (r.statusCode != 200) {
+      throw NootTaskException(_errorFrom(r, 'Could not load noot'));
+    }
     var j = jsonDecode(r.body) as Map<String, dynamic>;
-    if (j['noot'] is Map<String, dynamic>) j = j['noot'] as Map<String, dynamic>;
+    if (j['noot'] is Map<String, dynamic>) {
+      j = j['noot'] as Map<String, dynamic>;
+    }
     if (j['deleted'] == true) throw NootTaskNotFoundException(id);
-    final activities = activitiesWithNotes(_activities(j), text);
-    final put = await _send('PUT', await _uri(path), body: {'id': id, 'activities': activities});
+    final activities = activitiesWithTodoEdit(
+      _activities(j),
+      notes: notes,
+      subtasks: subtasks,
+    );
+    final put = await _send(
+      'PUT',
+      await _uri(path),
+      body: {'id': id, 'activities': activities},
+    );
     if (put.statusCode == 404) throw NootTaskNotFoundException(id);
-    if (put.statusCode != 200) throw NootTaskException(_errorFrom(put, 'Could not save notes'));
+    if (put.statusCode != 200) {
+      throw NootTaskException(_errorFrom(put, 'Could not save notes'));
+    }
   }
 }

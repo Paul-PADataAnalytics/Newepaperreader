@@ -22,7 +22,7 @@ Welcome to the official 8-chapter reference manual for the **LilyGo EPD47 E-Read
 - **[Chapter 3: Launcher Home Screen](03_launcher_app.md)** (App Version: v3.0.0)  
   *Top status bar (time, battery %, RAM), 3x2 grid layout, and custom 4-bit 16-level grayscale card icons.*
 - **[Chapter 4: E-Reader Application](04_ereader_app.md)** (App Version: v3.0.0)  
-  *Deep directory scanning, progress meter, library sorting (Author, Genre, Prog %), typography engine, and BUTTON_1 deep-sleep lock mode with exact book/chapter/page resume.*
+  *Deep directory scanning, progress meter, library sorting (Author, Genre, Prog %), typography engine, and BOOT-button-wake deep-sleep lock mode with exact book/chapter/page resume.*
 - **[Chapter 5: eBookmark Companion App](05_ebookmark_app.md)** (App Version: v3.0.0)  
   *Reading tracking analytics, Bluetooth Low Energy (BLE) sync server (`LilyGo-eReader-BLE`), and wireless EPUB book transfers.*
 - **[Chapter 6: File Browser Application](06_file_browser_app.md)** (App Version: v3.0.0)  

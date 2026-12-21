@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'home_screen.dart';
 import 'gutenberg_screen.dart';
+import 'catalogue_screen.dart';
 import 'ble_sync_screen.dart';
 import 'device_library_screen.dart';
 import 'todos_screen.dart';
@@ -18,6 +19,7 @@ class _MainScreenState extends State<MainScreen> {
   final List<Widget> _screens = [
     const HomeScreen(),
     const GutenbergScreen(),
+    const CatalogueScreen(),
     const DeviceLibraryScreen(),
     const TodosScreen(),
     const BleSyncScreen(),
@@ -43,22 +45,14 @@ class _MainScreenState extends State<MainScreen> {
             icon: Icon(Icons.library_books),
             label: 'My Books',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.search),
-            label: 'Gutenberg',
-          ),
+          BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Gutenberg'),
+          BottomNavigationBarItem(icon: Icon(Icons.dns), label: 'Catalogue'),
           BottomNavigationBarItem(
             icon: Icon(Icons.sd_storage),
             label: 'Library',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.checklist),
-            label: 'Todos',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.bluetooth),
-            label: 'Device',
-          ),
+          BottomNavigationBarItem(icon: Icon(Icons.checklist), label: 'Todos'),
+          BottomNavigationBarItem(icon: Icon(Icons.bluetooth), label: 'Device'),
         ],
       ),
     );

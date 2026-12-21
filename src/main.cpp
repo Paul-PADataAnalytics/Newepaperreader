@@ -31,6 +31,7 @@
 #include "reader/BookCover.h"
 #include "Launcher.h"
 #include "EReaderApp.h"
+#include "CalendarApp.h"
 #include "AppComm.h"
 #include "PowerManager.h"
 #include "SystemSettings.h"
@@ -52,9 +53,11 @@ TypographyEngine typography;
 #include <freertos/semphr.h>
 #include <driver/gpio.h>
 
-// BUTTON_1 debounce state (see checkButton1DebouncedPress()).
-static bool button1DownWaiting = false;
-static uint32_t lastButton1UpTime = 0;
+// GPIO0 is shared by the BOOT/power button and the EPD CFG_STR line. DisplayHAL
+// switches it to an output only while driving the panel.
+static const gpio_num_t POWER_BUTTON = GPIO_NUM_0;
+static bool powerButtonDownWaiting = false;
+static uint32_t lastPowerButtonUpTime = 0;
 
 static QueueHandle_t touchEventQueue = nullptr;
 static TaskHandle_t touchReaderTaskHandle = nullptr;
@@ -83,6 +86,31 @@ struct TouchEvent {
 
 static const int TOUCH_QUEUE_LEN = 32;
 
+#ifndef NATIVE_TESTING
+static const uint32_t POWER_BUTTON_DEBOUNCE_MS = 50;
+
+static bool checkPowerButtonDebouncedPress(uint32_t now) {
+    const bool rawPressed = digitalRead(POWER_BUTTON) == LOW;
+    bool pressed = false;
+    if (rawPressed) {
+        if (!powerButtonDownWaiting &&
+            static_cast<int32_t>(now - lastPowerButtonUpTime) >= (int32_t)POWER_BUTTON_DEBOUNCE_MS) {
+            powerButtonDownWaiting = true;
+            pressed = true;
+        }
+    } else {
+        if (powerButtonDownWaiting) lastPowerButtonUpTime = now;
+        powerButtonDownWaiting = false;
+    }
+    return pressed;
+}
+
+static void waitForPowerButtonRelease() {
+    while (digitalRead(POWER_BUTTON) == LOW) delay(10);
+    delay(POWER_BUTTON_DEBOUNCE_MS);
+}
+#endif
+
 static void IRAM_ATTR touchIsrHandler(void *arg) {
     if (touchReaderTaskHandle) {
         BaseType_t higherPriorityTaskWoken = pdFALSE;
@@ -95,6 +123,7 @@ static void touchReaderTask(void *param) {
     (void)param;
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        PowerManager::boostCpu();
         xSemaphoreTake(touchReadMutex, portMAX_DELAY);
         s_touchWakeups++;
 
@@ -288,10 +317,15 @@ void processSerialCommands() {
         s_statsSinceUs = esp_timer_get_time();
         Serial.println("USBSLEEP started");
     } else if (cmd == "EPDT") { // TEMP diagnostic
+        gpio_set_level(POWER_BUTTON, 1);
+        gpio_set_direction(POWER_BUTTON, GPIO_MODE_OUTPUT);
         epd_poweron(); delay(20); uint32_t on = analogReadMilliVolts(BATT_PIN);
         epd_poweroff(); delay(300); uint32_t off = analogReadMilliVolts(BATT_PIN);
         epd_poweroff_all(); delay(300); uint32_t all = analogReadMilliVolts(BATT_PIN);
         epd_poweroff(); delay(300); uint32_t off2 = analogReadMilliVolts(BATT_PIN);
+        gpio_set_direction(POWER_BUTTON, GPIO_MODE_INPUT);
+        gpio_pullup_en(POWER_BUTTON);
+        gpio_pulldown_dis(POWER_BUTTON);
         Serial.printf("EPDT on=%u off=%u all=%u off2=%u slpsel0=%d slpsel12=%d slpsel13=%d slpsel47=%d\n",
                       (unsigned)on, (unsigned)off, (unsigned)all, (unsigned)off2,
                       (int)REG_GET_BIT(GPIO_PIN_MUX_REG[0], SLP_SEL), (int)REG_GET_BIT(GPIO_PIN_MUX_REG[12], SLP_SEL),
@@ -323,6 +357,19 @@ void setup() {
     printf("Starting LilyGO EPD47 E-Reader System v3.1.0 (Native Mock)...\n");
 #endif
 
+#ifndef NATIVE_TESTING
+    // ext0 left GPIO0 routed to the RTC mux; give it back to the digital
+    // GPIO matrix so the EPD driver can drive CFG_STR again. The EPD isn't
+    // initialised yet, so GPIO0 can be read safely here. Wait (bounded) for
+    // the wake press to be released so the driver never fights a held button.
+    rtc_gpio_deinit(POWER_BUTTON);
+    if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0) {
+        gpio_set_direction(POWER_BUTTON, GPIO_MODE_INPUT);
+        uint32_t waitStart = millis();
+        while (gpio_get_level(POWER_BUTTON) == 0 && millis() - waitStart < 3000) delay(5);
+    }
+#endif
+
     DisplayHAL::init();
 
 #ifndef NATIVE_TESTING
@@ -335,16 +382,8 @@ void setup() {
     xTaskCreatePinnedToCore(touchReaderTask, "touchReader", 4096, nullptr, 24,
                             &touchReaderTaskHandle, 1);
 
-    // NOTE: GPIO0 is reserved for the EPD driver's CFG_STR line - never
-    // reconfigure it here (see note in DisplayHAL::init()).
-
-    // BUTTON_1 (GPIO21): dedicated sleep/wake button, polled from loop().
-    rtc_gpio_deinit(static_cast<gpio_num_t>(BUTTON_1));
-    pinMode(BUTTON_1, INPUT_PULLUP);
-    gpio_pullup_en(static_cast<gpio_num_t>(BUTTON_1));
-    // The press that woke us may still be held when loop() starts; it must
-    // be released before it can count as a new "sleep" press.
-    if (digitalRead(BUTTON_1) == LOW) button1DownWaiting = true;
+    // Ignore a button that was still held while DisplayHAL initialized.
+    powerButtonDownWaiting = digitalRead(POWER_BUTTON) == LOW;
 
     gpio_install_isr_service(0);
     gpio_set_intr_type(static_cast<gpio_num_t>(TOUCH_INT), GPIO_INTR_NEGEDGE);
@@ -393,7 +432,7 @@ void setup() {
     if (cause == ESP_SLEEP_WAKEUP_TIMER && s_sleepRefreshArmed) {
         // Timed wake only to redraw an app's sleep screen (the calendar
         // after midnight): reopen the app without showing it and go
-        // straight back to sleep. The side button still wakes normally.
+        // straight back to sleep. The BOOT button still wakes normally.
         AppStorage::SavedSystemState saved = AppStorage::loadSystemState();
         if (saved.valid && saved.appIndex >= 0 && saved.appIndex < APP_COUNT && saved.appIndex != APP_READER) {
             Launcher::getInstance().launchApp(saved.appIndex, false);
@@ -409,7 +448,7 @@ void setup() {
 
     bool resumed = false;
 #ifndef NATIVE_TESTING
-    // Waking from lock mode (BUTTON_1 ext0) restores the app that was open,
+    // Waking from lock mode (BOOT button ext0) restores the app that was open,
     // and for the e-reader the exact page. Any other reset boots to home.
     if (cause == ESP_SLEEP_WAKEUP_EXT0 || cause == ESP_SLEEP_WAKEUP_TIMER) {
         AppStorage::SavedSystemState saved = AppStorage::loadSystemState();
@@ -433,29 +472,6 @@ void setup() {
     }
     PowerManager::noteUserActivity();
 }
-
-#ifndef NATIVE_TESTING
-// Edge-triggered, debounced BUTTON_1 press detector. State is file-scope;
-// every deep-sleep wake is a full reset, so it reinitialises on each boot.
-const uint32_t BUTTON1_DEBOUNCE_MS = 50;
-
-static bool checkButton1DebouncedPress(uint32_t now) {
-    bool rawPressed = (digitalRead(BUTTON_1) == LOW);
-    bool firedThisCall = false;
-    if (rawPressed) {
-        if (!button1DownWaiting && (now - lastButton1UpTime) >= BUTTON1_DEBOUNCE_MS) {
-            button1DownWaiting = true;
-            firedThisCall = true;
-        }
-    } else {
-        if (button1DownWaiting) {
-            lastButton1UpTime = now;
-        }
-        button1DownWaiting = false;
-    }
-    return firedThisCall;
-}
-#endif
 
 // ---------------------------------------------------------------------------
 // Sleep screen
@@ -589,7 +605,7 @@ static void drawSleepScreen(const std::string& bookTitle, const std::string& boo
             fillRoundRect(MARGIN, by, W - 2 * MARGIN, bh, 18, WHITE);
             strokeRoundRect(MARGIN, by, W - 2 * MARGIN, bh, 18, 2, BLACK);
             textCentered("Sleeping", W / 2, by + 12, FONT_BODY, BLACK, true);
-            textCentered("Press the side button to wake  \xC2\xB7  " + std::to_string(battery) + "%",
+            textCentered("Press the BOOT button to wake  \xC2\xB7  " + std::to_string(battery) + "%",
                          W / 2, by + 52, FONT_CAPTION, DARK);
         } else if (!coverId.empty()) {
             int top = 40;
@@ -611,7 +627,7 @@ static void drawSleepScreen(const std::string& bookTitle, const std::string& boo
             }
             hRule(H - 136, LIGHT, MARGIN * 3, W - MARGIN * 3, 2);
             textCentered("Sleeping", W / 2, H - 118, FONT_BODY, BLACK, true);
-            textCentered("Press the side button to wake  \xC2\xB7  " + std::to_string(battery) + "%",
+            textCentered("Press the BOOT button to wake  \xC2\xB7  " + std::to_string(battery) + "%",
                          W / 2, H - 76, FONT_CAPTION, DARK);
         } else {
             if (!readingStatus.empty()) {
@@ -628,7 +644,7 @@ static void drawSleepScreen(const std::string& bookTitle, const std::string& boo
             hRule(H - 190, LIGHT, MARGIN * 3, W - MARGIN * 3, 2);
             batteryIcon(W / 2 - 50, H - 150, battery, false, BLACK);
             text(std::to_string(battery) + "%", W / 2 - 8, H - 156, FONT_SMALL, INK, true);
-            textCentered("Press the side button to wake", W / 2, H - 100, FONT_SMALL, DARK);
+            textCentered("Press the BOOT button to wake", W / 2, H - 100, FONT_SMALL, DARK);
         }
     });
 
@@ -644,10 +660,15 @@ static bool isSystemSleeping = false;
 #endif
 
 // Saves a resume breadcrumb, shows the sleep screen, then shuts everything
-// down and deep-sleeps with ONLY BUTTON_1 armed (touch never wakes it, so it
+// down and deep-sleeps with ONLY the BOOT button armed (touch never wakes it, so it
 // can live in a bag). esp_deep_sleep_start() never returns: waking resets
 // the chip and setup() restores the breadcrumb.
 static void enterLockMode(PowerManager::SleepReason reason) {
+#ifndef NATIVE_TESTING
+    // The shared pin must stay an input until the user releases it; driving
+    // CFG_STR high against a held button would short the output to ground.
+    waitForPowerButtonRelease();
+#endif
     PowerManager::recordSleep(reason);
     AppStorage::SavedSystemState state;
     state.appIndex = Launcher::getInstance().getActiveAppIndex();
@@ -677,24 +698,23 @@ static void enterLockMode(PowerManager::SleepReason reason) {
     if (!reader && app && app->drawSleepScreen()) {
         refreshSec = app->sleepScreenRefreshSec();
         if (refreshSec && s_testRefreshSec) refreshSec = s_testRefreshSec;
+    } else if (CalendarApp::drawUpcomingSleepScreen()) {
+        refreshSec = CalendarApp::upcomingSleepScreenRefreshSec();
+        if (refreshSec && s_testRefreshSec) refreshSec = s_testRefreshSec;
     } else {
         drawSleepScreen(bookTitle, bookAuthor, bookPath, readingStatus);
     }
 
 #ifndef NATIVE_TESTING
-    Serial.println("Entering deep sleep (BUTTON_1 wakes)");
+    Serial.println("Entering deep sleep (BOOT button wakes)");
     Serial.flush();
     AppComm::deinit();
+    // Powers the EPD down, so GPIO0 (CFG_STR) is free to become the wake input.
     PowerManager::prepareHardwareForDeepSleep();
 
-    // ext0 is level-triggered: don't arm it while the button is still held
-    // or the chip would wake straight back up.
-    while (digitalRead(BUTTON_1) == LOW) delay(10);
-    delay(30);
-
-    rtc_gpio_pullup_en(static_cast<gpio_num_t>(BUTTON_1));
-    rtc_gpio_pulldown_dis(static_cast<gpio_num_t>(BUTTON_1));
-    esp_sleep_enable_ext0_wakeup(static_cast<gpio_num_t>(BUTTON_1), 0);
+    rtc_gpio_pullup_en(POWER_BUTTON);
+    rtc_gpio_pulldown_dis(POWER_BUTTON);
+    esp_sleep_enable_ext0_wakeup(POWER_BUTTON, 0);
     s_sleepRefreshArmed = false;
     if (s_testTimerWakeSec > 0) {
         esp_sleep_enable_timer_wakeup((uint64_t)s_testTimerWakeSec * 1000000ULL);
@@ -725,7 +745,7 @@ static const uint32_t MIN_LIGHT_SLEEP_MS = 20;
 static const uint32_t MAX_LIGHT_SLEEP_MS = 60000;
 
 // How long the device can stay in light sleep with nothing but the touch
-// panel and the side button able to wake it.
+// panel or power button able to wake it.
 static uint32_t lightSleepBudgetMs() {
     uint32_t ms = MAX_LIGHT_SLEEP_MS;
     ms = std::min(ms, Launcher::getInstance().msUntilUpdate());
@@ -755,8 +775,7 @@ static bool sleepUntilInput() {
     if (budgetMs < MIN_LIGHT_SLEEP_MS) return false;
     if (!touchReadMutex || xSemaphoreTake(touchReadMutex, 0) != pdTRUE) return false;
     const gpio_num_t touchPin = static_cast<gpio_num_t>(TOUCH_INT);
-    const gpio_num_t buttonPin = static_cast<gpio_num_t>(BUTTON_1);
-    if (digitalRead(TOUCH_INT) == LOW || digitalRead(BUTTON_1) == LOW ||
+    if (digitalRead(TOUCH_INT) == LOW || digitalRead(POWER_BUTTON) == LOW ||
         uxQueueMessagesWaiting(touchEventQueue) > 0) {
         xSemaphoreGive(touchReadMutex);
         return false;
@@ -764,10 +783,10 @@ static bool sleepUntilInput() {
     Serial.flush();
     PowerManager::relaxCpu();
     gpio_sleep_sel_dis(touchPin);
-    gpio_sleep_sel_dis(buttonPin);
+    gpio_sleep_sel_dis(POWER_BUTTON);
     gpio_intr_disable(touchPin);
     esp_err_t err = gpio_wakeup_enable(touchPin, GPIO_INTR_LOW_LEVEL);
-    if (err == ESP_OK) err = gpio_wakeup_enable(buttonPin, GPIO_INTR_LOW_LEVEL);
+    if (err == ESP_OK) err = gpio_wakeup_enable(POWER_BUTTON, GPIO_INTR_LOW_LEVEL);
     if (err == ESP_OK) err = esp_sleep_enable_gpio_wakeup();
     if (err == ESP_OK) err = esp_sleep_enable_timer_wakeup((uint64_t)budgetMs * 1000ULL);
     const int64_t sleepStart = esp_timer_get_time();
@@ -781,7 +800,7 @@ static bool sleepUntilInput() {
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO);
     gpio_wakeup_disable(touchPin);
-    gpio_wakeup_disable(buttonPin);
+    gpio_wakeup_disable(POWER_BUTTON);
     gpio_set_intr_type(touchPin, GPIO_INTR_NEGEDGE);
     gpio_intr_enable(touchPin);
     xSemaphoreGive(touchReadMutex);
@@ -790,8 +809,8 @@ static bool sleepUntilInput() {
         delay(10);
         return false;
     }
-    if (cause == ESP_SLEEP_WAKEUP_GPIO && digitalRead(BUTTON_1) != LOW &&
-        touchReaderTaskHandle) {
+    if (cause == ESP_SLEEP_WAKEUP_GPIO &&
+        digitalRead(POWER_BUTTON) != LOW && touchReaderTaskHandle) {
         // The sleeping CPU missed the falling edge; read the touch now.
         xTaskNotifyGive(touchReaderTaskHandle);
     }
@@ -800,16 +819,15 @@ static bool sleepUntilInput() {
 #endif
 
 void loop() {
-    // NOTE: GPIO0 is hard-wired to the EPD driver's CFG_STR line on this
-    // board and must never be read/driven as a general-purpose button.
+    if (AppComm::hasPending()) PowerManager::boostCpu();
     processSerialCommands();
     AppComm::poll();
 
     uint32_t now = millis();
-
-    bool button1Pressed = false;
 #ifndef NATIVE_TESTING
-    button1Pressed = checkButton1DebouncedPress(now);
+    const bool powerButtonPressed = checkPowerButtonDebouncedPress(now);
+#else
+    const bool powerButtonPressed = false;
 #endif
 
     // Edge-triggered tap detector: fire once on the first DOWN after the
@@ -891,8 +909,9 @@ void loop() {
     }
 #endif
 
-    if (button1Pressed || PowerManager::shouldAutoSleep()) {
-        enterLockMode(button1Pressed ? PowerManager::SLEEP_BUTTON : PowerManager::SLEEP_TIMEOUT); // hardware: never returns
+    if (powerButtonPressed || PowerManager::shouldAutoSleep()) {
+        enterLockMode(powerButtonPressed ? PowerManager::SLEEP_BUTTON :
+                                          PowerManager::SLEEP_TIMEOUT); // hardware: never returns
         return;
     }
 

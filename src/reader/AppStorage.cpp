@@ -40,11 +40,6 @@ std::string sanitizeRootForFilename(const std::string& rootPath) {
 
 const char* kLibraryDirtyFlagPath = "/data/library_dirty.flag";
 
-// Set once a full scan has been saved during this boot (and cleared by
-// markLibraryDirty()): the card can't have changed underneath us since, so
-// reopening the library needn't walk it again even after a fresh power-on.
-bool s_indexSavedThisBoot = false;
-
 // "size<TAB>mtime<TAB>path" (or the older "size<TAB>path").
 bool parseIndexLine(const char* line, AppStorage::LibraryIndexEntry& entry) {
     const char* tab = strchr(line, '\t');
@@ -476,7 +471,6 @@ bool wasResumedFromSleep() {
 }
 
 void markLibraryDirty() {
-    s_indexSavedThisBoot = false;
     std::string path = toRuntimePath(kLibraryDirtyFlagPath);
 #ifdef NATIVE_TESTING
     FILE* f = fopen(path.c_str(), "w");
@@ -486,6 +480,11 @@ void markLibraryDirty() {
     File f = SD.open(path.c_str(), FILE_WRITE);
     if (f) f.close();
 #endif
+}
+
+bool isLibraryIndexDirty() {
+    struct stat st;
+    return stat(toVfsPath(toRuntimePath(kLibraryDirtyFlagPath)).c_str(), &st) == 0;
 }
 
 bool saveLibraryIndex(const std::string& rootPath, const std::vector<LibraryIndexEntry>& entries) {
@@ -513,21 +512,13 @@ bool saveLibraryIndex(const std::string& rootPath, const std::vector<LibraryInde
 #else
     if (SD.exists(dirtyPath.c_str())) SD.remove(dirtyPath.c_str());
 #endif
-    s_indexSavedThisBoot = true;
     return true;
 }
 
 LibraryIndex loadLibraryIndex(const std::string& rootPath) {
     LibraryIndex result;
 
-    // A fresh power-on means the SD card could have been swapped or edited
-    // externally - never trust a cached scan in that case, only across a
-    // sleep-resume (where the card was never unmounted) or once this boot
-    // has done its own scan.
-    if (!wasResumedFromSleep() && !s_indexSavedThisBoot) return result;
-
-    struct stat st;
-    if (stat(toVfsPath(toRuntimePath(kLibraryDirtyFlagPath)).c_str(), &st) == 0) return result;
+    if (isLibraryIndexDirty()) return result;
 
     std::string path = toRuntimePath("/data/lib_index" + sanitizeRootForFilename(rootPath) + ".txt");
     FILE* f = fopen(toVfsPath(path).c_str(), "r");

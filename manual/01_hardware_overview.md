@@ -73,8 +73,8 @@ The MicroSD card host operates over SPI:
 
 ## 5. System Buttons & GPIO Mappings
 
-- **User Button 1 (Lock/Wake)**: `GPIO 21` (`BUTTON_1`). Pressing it while awake immediately saves a resume breadcrumb and puts the device into true ESP32-S3 deep sleep ("lock mode"); pressing it again fully resets the chip and wakes it, restoring the exact app/book/page you left. This is the *only* wake source while locked - touch input does not wake the device. See [Chapter 4](04_ereader_app.md) for full behavior.
-- **GPIO 0**: Reserved exclusively for the ESP32-S3 ROM bootloader (hold during power-on/reset to flash over USB - see [Chapter 2](02_getting_started_and_tools.md)). Never used by application code - touching `GPIO0` in firmware can interfere with USB flashing/boot-mode selection.
+- **User Button 1**: `GPIO 21` (`BUTTON_1`). Broken on this unit and not used by the firmware.
+- **GPIO 0 / BOOT button (Power)**: hold during power-on/reset to flash over USB (see [Chapter 2](02_getting_started_and_tools.md)). During normal use it is the sleep/wake button: a press while awake enters deep-sleep lock mode, and a press while asleep wakes and restores the exact app/book/page you left (see [Chapter 4](04_ereader_app.md)). GPIO 0 is also the EPD driver's `CFG_STR` line, so the firmware keeps it as a button input while idle and switches it to an output only during display refreshes.
 - **Battery ADC Voltage**: `GPIO 14` / ADC (Monitors LiPo battery voltage percentage).
 
 ---

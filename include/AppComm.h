@@ -28,6 +28,12 @@ public:
 
     // Incremented whenever a file is added/removed over the link.
     static uint32_t libraryRevision();
+    // Invalidates the BLE library list after an on-device scan saved a new
+    // persisted index.
+    static void libraryIndexUpdated();
+    // Integrates a book written through another transport (currently Wi-Fi)
+    // into the persisted library index.
+    static void libraryFileAddedExternally(const std::string& path, uint32_t size);
 
     // Live state for on-device status UI.
     static bool isTransferActive();

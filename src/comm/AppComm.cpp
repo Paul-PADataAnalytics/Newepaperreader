@@ -6,6 +6,7 @@
 #include "reader/AppStorage.h"
 #include "reader/FileBrowser.h"
 #include "sync/SyncStore.h"
+#include "WiFiSync.h"
 #include <ArduinoJson.h>
 #include <mutex>
 #include <deque>
@@ -14,6 +15,8 @@
 #include <cstring>
 #include <cstdlib>
 #include <ctime>
+#include <algorithm>
+#include <utility>
 
 #ifndef NATIVE_TESTING
 #include <Arduino.h>
@@ -284,15 +287,67 @@ void invalidateLibrary() {
     AppStorage::markLibraryDirty();
 }
 
+bool libraryEntriesForMutation(std::vector<AppStorage::LibraryIndexEntry>& entries) {
+    if (g_libraryValid && !AppStorage::isLibraryIndexDirty()) {
+        entries = g_library;
+        return true;
+    }
+    AppStorage::LibraryIndex cached = AppStorage::loadLibraryIndex("/books");
+    if (!cached.valid) return false;
+    entries = std::move(cached.entries);
+    return true;
+}
+
+void publishLibraryMutation(std::vector<AppStorage::LibraryIndexEntry> entries) {
+    if (AppStorage::saveLibraryIndex("/books", entries)) {
+        g_library = std::move(entries);
+        g_libraryValid = true;
+        s_libraryRev++;
+        return;
+    }
+    invalidateLibrary();
+}
+
+void libraryFileAdded(const std::string& path, uint32_t size) {
+    std::vector<AppStorage::LibraryIndexEntry> entries;
+    if (!libraryEntriesForMutation(entries)) {
+        invalidateLibrary();
+        return;
+    }
+    entries.erase(std::remove_if(entries.begin(), entries.end(),
+                                 [&](const AppStorage::LibraryIndexEntry& e) { return e.path == path; }),
+                  entries.end());
+    AppStorage::LibraryIndexEntry entry;
+    entry.path = path;
+    entry.size = size;
+    FileBrowser::fileStamp(path, entry.size, entry.mtime);
+    entries.push_back(entry);
+    publishLibraryMutation(std::move(entries));
+}
+
+void libraryFileRemoved(const std::string& path) {
+    std::vector<AppStorage::LibraryIndexEntry> entries;
+    if (g_libraryValid && !AppStorage::isLibraryIndexDirty()) {
+        entries = g_library;
+    } else {
+        // deleteFile() has already set the dirty flag, so the persisted index
+        // is intentionally unavailable here; a later real scan is required.
+        invalidateLibrary();
+        return;
+    }
+    entries.erase(std::remove_if(entries.begin(), entries.end(),
+                                 [&](const AppStorage::LibraryIndexEntry& e) { return e.path == path; }),
+                  entries.end());
+    publishLibraryMutation(std::move(entries));
+}
+
 const std::vector<AppStorage::LibraryIndexEntry>& getLibrary() {
-    if (g_libraryValid) return g_library;
+    if (g_libraryValid && !AppStorage::isLibraryIndexDirty()) return g_library;
 
     AppStorage::LibraryIndex cached = AppStorage::loadLibraryIndex("/books");
     if (cached.valid) {
         g_library = cached.entries;
     } else {
-        // The e-reader's cached index is only trusted after a sleep-resume,
-        // so on a fresh boot do a real scan rather than reporting nothing.
         g_library.clear();
         FileBrowser browser;
         std::vector<FileInfo> files = browser.scanRecursive("/books");
@@ -333,7 +388,7 @@ void uploadReset() {
         fsRemove(g_upload.partPath);
     }
     g_upload = UploadState();
-    PowerManager::setBusy(false);
+    PowerManager::setBusy(PowerManager::BUSY_BLE_TRANSFER, false);
 }
 
 void respond(JsonDocument& doc) {
@@ -406,6 +461,9 @@ void handleJson(const std::string& msg) {
         features.add("todos");
         features.add("calendar");
 #ifndef NATIVE_TESTING
+        features.add("wifi-upload");
+#endif
+#ifndef NATIVE_TESTING
         r["free"] = (double)(SD.totalBytes() - SD.usedBytes());
 #endif
         respond(r);
@@ -436,6 +494,31 @@ void handleJson(const std::string& msg) {
             r["ok"] = true;
             respond(r);
         }
+    } else if (type == "WIFI_UPLOAD_START") {
+        std::string ssid = doc["ssid"] | "";
+        std::string password = doc["password"] | "";
+        std::string token = doc["token"] | "";
+        std::string ip;
+        std::string error;
+        const bool ok = WiFiSync::start(ssid, password, token, ip, error);
+        JsonDocument r;
+        r["t"] = "WIFI_UPLOAD_START";
+        r["rid"] = rid;
+        r["ok"] = ok;
+        if (ok) {
+            r["ip"] = ip;
+            r["url"] = "http://" + ip + "/upload";
+        } else {
+            r["error"] = error;
+        }
+        respond(r);
+    } else if (type == "WIFI_UPLOAD_STOP") {
+        WiFiSync::stop();
+        JsonDocument r;
+        r["t"] = "WIFI_UPLOAD_STOP";
+        r["rid"] = rid;
+        r["ok"] = true;
+        respond(r);
     } else if (type == "BOOK") {
         std::string isbn = doc["isbn"] | "";
         if (isbn.empty()) return;
@@ -495,7 +578,11 @@ void handleJson(const std::string& msg) {
         transportRespond(buildPage("BOOKMARKS", rid, items, doc["off"] | 0));
     } else if (type == "GET_LIBRARY") {
         int off = doc["off"] | 0;
-        if (off == 0 && (doc["refresh"] | false)) g_libraryValid = false;
+        if (off == 0 && (doc["refresh"] | false)) {
+            AppStorage::markLibraryDirty();
+            g_libraryValid = false;
+            s_libraryRev++;
+        }
         const auto& lib = getLibrary();
         std::vector<std::string> items;
         items.reserve(lib.size());
@@ -525,7 +612,7 @@ void handleJson(const std::string& msg) {
                 // Bookmarks live alongside books.
                 std::string bmk = AppStorage::toBookmarkPath(path);
                 if (fsExists(bmk)) fsRemove(bmk);
-                invalidateLibrary();
+                libraryFileRemoved(path);
                 s_lastEvent = "Deleted " + baseName(path);
             }
         }
@@ -573,7 +660,7 @@ void handleJson(const std::string& msg) {
         g_upload.name = name;
         g_upload.expected = size;
         g_upload.lastActivityMs = millis();
-        PowerManager::setBusy(true);
+        PowerManager::setBusy(PowerManager::BUSY_BLE_TRANSFER, true);
         transportSetFastLink(true);
         s_lastEvent = "Receiving " + name;
         JsonDocument r;
@@ -612,7 +699,9 @@ void handleJson(const std::string& msg) {
         s_lastEvent = ok ? ("Received " + g_upload.name) : ("Upload failed: " + error);
         if (ok) {
             g_upload.partPath.clear(); // nothing to clean up
-            if (g_upload.finalPath.rfind("/books/", 0) == 0) invalidateLibrary();
+            if (g_upload.finalPath.rfind("/books/", 0) == 0) {
+                libraryFileAdded(g_upload.finalPath, g_upload.written);
+            }
             if (g_upload.finalPath == "/data/todos.jsonl") {
                 SyncStore::bumpTodos();
                 s_lastEvent = "Todos synced";
@@ -699,6 +788,7 @@ void AppComm::poll() {
             uploadReset();
         }
     }
+    WiFiSync::poll();
     g_peerDropped = false;
 }
 
@@ -708,6 +798,14 @@ bool AppComm::hasPending() {
     if (!is_comm_init) return false;
     std::lock_guard<std::mutex> lock(g_inboxMutex);
     return !g_inbox.empty();
+}
+
+void AppComm::libraryIndexUpdated() {
+    g_libraryValid = false;
+    s_libraryRev++;
+}
+void AppComm::libraryFileAddedExternally(const std::string& path, uint32_t size) {
+    libraryFileAdded(path, size);
 }
 
 bool AppComm::isConnected() { return is_comm_init && transportConnected(); }
@@ -786,6 +884,7 @@ class CommServerCallbacks : public BLEServerCallbacks {
         (void)server;
         g_peerDropped = true;
         s_havePeer = false;
+        WiFiSync::stop();
         Serial.println("AppComm: companion disconnected, advertising again");
         BLEDevice::startAdvertising();
     }
@@ -854,6 +953,7 @@ void AppComm::init() {
 
 void AppComm::deinit() {
     if (!is_comm_init) return;
+    WiFiSync::stop();
     uploadReset();
     is_comm_init = false;
     BLEDevice::getAdvertising()->stop();
@@ -942,6 +1042,7 @@ void AppComm::init() {
 
 void AppComm::deinit() {
     if (!is_comm_init) return;
+    WiFiSync::stop();
     uploadReset();
     is_comm_init = false;
     if (client_socket >= 0) close(client_socket);

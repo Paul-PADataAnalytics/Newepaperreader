@@ -33,6 +33,15 @@ private:
         std::string label;
         int h;
     };
+    struct DetailRow {
+        enum Kind : uint8_t { SECTION = 0, SUBTASK, NOTE };
+        Kind kind;
+        size_t subtask;
+        std::string text;
+        bool checked;
+        bool sectionKeepWithNext;
+        int h;
+    };
 
     SyncStore::TodoStore m_store;
     uint32_t m_storeRev = 0;
@@ -46,10 +55,10 @@ private:
     // Detail
     size_t m_item = 0;
     std::string m_itemKey; // src:id, to find the item again after a sync
-    int m_notesPage = 0;
-    std::vector<std::string> m_noteLines;
-    int m_notesPerPage = 0;
-    int m_notesTop = 0;
+    int m_detailPage = 0;
+    int m_detailTop = 0;
+    std::vector<DetailRow> m_detailRows;
+    std::vector<std::pair<size_t, size_t>> m_detailPages;
 
     TextEditor m_editor;
     uint32_t m_lastRevCheck = 0;

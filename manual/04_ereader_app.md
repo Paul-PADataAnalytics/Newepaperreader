@@ -7,7 +7,7 @@
 ---
 
 ## Overview
-The **E-Reader App** is the core reading application. It performs deep directory scanning of `/sd/books` for `.epub` and `.txt` documents, manages reading progress, and renders clean anti-aliased text via a custom typography engine.
+The **E-Reader App** is the core reading application. It maintains a persisted index of `/sd/books`, manages reading progress, and renders clean anti-aliased text via a custom typography engine.
 
 ---
 
@@ -18,7 +18,7 @@ Upon launching, the app displays the **Library View** listing all scanned books 
 ![E-Reader Library Screen](images/ereader-library.png)
 
 ### Library Features
-1. **Deep Scanning & Progress Bar**: Automatically scans nested directories (e.g. `/books/classic`, `/books/scifi`). If scanning takes longer than 250ms, a non-intrusive progress bar overlay is displayed.
+1. **Persistent Library Index**: The recursive scan result is kept across reboots, so entering the library is normally immediate even for nested directories (e.g. `/books/classic`, `/books/scifi`). Tap **Scan** in the header only when files were changed outside the companion app. Books uploaded or deleted by the companion app update the saved index in place. The first launch, a manual scan, or a flagged external change shows progress while scanning.
 2. **Library Sorting Controls**:
    - **Sort: Author**: Sorts books alphabetically by author name.
    - **Sort: Genre**: Groups books by sub-directory folder / genre.
@@ -45,11 +45,11 @@ Tapping any book in the library opens the **Reading View**:
 
 ## Lock Mode (Deep Sleep) & Reading State Restoration
 
-Pressing **User Button 1** (`GPIO 21`) at any time immediately locks the device:
+Tapping the **Sleep** tile on the home screen (or **Settings > Power > Sleep now**) locks the device:
 
 - The active app (and, if you're reading a book, the exact book path, chapter, and page position) is saved to `/sd/data/system_state.txt`.
-- The display shows a "Locked" screen, then the ESP32-S3 enters **true deep sleep** with only `BUTTON_1` armed as a wake source - touch input does **not** wake the device while locked, and no other GPIO can wake it.
-- Pressing `BUTTON_1` again fully resets the chip (deep sleep has no return path - the whole board reboots). After the short reboot delay, the firmware detects the deep-sleep wake cause and automatically relaunches the same app; if you were reading, it jumps straight back into the exact book, chapter, and page you left, bypassing the library view entirely.
+- The display shows a "Locked" screen, then the ESP32-S3 enters **true deep sleep** with only the **BOOT button** (`GPIO 0`) armed as a wake source - touch input does **not** wake the device while locked, and no other GPIO can wake it. (The side button, `GPIO 21`, is broken on this unit and is not used.)
+- Pressing the BOOT button fully resets the chip (deep sleep has no return path - the whole board reboots). After the short reboot delay, the firmware detects the deep-sleep wake cause and automatically relaunches the same app; if you were reading, it jumps straight back into the exact book, chapter, and page you left, bypassing the library view entirely.
 
 **Auto-sleep**: after the time set in Settings > Power (5 minutes by default) without a touch, the device locks the same way - including while a page is open, so a book left open no longer drains the battery. Waking returns you to the same page. See Chapter 9.
 

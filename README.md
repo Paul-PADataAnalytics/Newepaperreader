@@ -17,7 +17,7 @@ Welcome to the LilyGo EPD47 E-Reader System **v3.0.0**! This is the complete cus
 - **[Chapter 1: Hardware Specifications & Architecture](manual/01_hardware_overview.md)** (v3.0.0): ESP32-S3, ED047TC1 960x540 E-Paper, Goodix GT911 touch, MicroSD SPI, pinouts & critical power precautions.
 - **[Chapter 2: Device Flashing, Native Linux Build, Simulator & SD Setup](manual/02_getting_started_and_tools.md)** (v3.0.0): Flashing guide, native Linux build parameters, `simctl` CLI, and SD locations.
 - **[Chapter 3: Home Screen](manual/03_launcher_app.md)** (v3.0.0): Clock, continue-reading card, app tiles and navigation.
-- **[Chapter 4: E-Reader Application](manual/04_ereader_app.md)** (v3.0.0): Deep directory scanning, progress meter, typography engine, and BUTTON_1 deep-sleep lock mode with exact book/chapter/page resume.
+- **[Chapter 4: E-Reader Application](manual/04_ereader_app.md)** (v3.0.0): Deep directory scanning, progress meter, typography engine, and BOOT-button-wake deep-sleep lock mode with exact book/chapter/page resume.
 - **[Chapter 5: eBookmark Companion App](manual/05_ebookmark_app.md)** (v3.0.0): Reading tracking analytics, Bluetooth Low Energy (BLE) sync server (`LilyGo-eReader-BLE`), and wireless book transfers.
 - **[Chapter 6: File Browser Application](manual/06_file_browser_app.md)** (v3.0.0): Folder browsing, File Options modal (Move, Copy, Delete, Cancel), and safety confirmation dialogs.
 - **[Chapter 7: Pictures](manual/07_image_viewer_app.md)** (v3.0.0): JPEG viewing with adjustable brightening and dithering.

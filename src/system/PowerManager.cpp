@@ -40,11 +40,11 @@ static const uint32_t SLEEP_RECORD_MAGIC = 0x51EE9A11;
 namespace {
 uint32_t s_lastActivity = 0;
 uint32_t s_lastBoost = 0;
-bool s_busy = false;
+uint8_t s_busyReasons = 0;
 bool s_boosted = true; // Arduino boots at 240MHz
 // Full speed lingers after drawing or a touch so interactive UI and games
 // stay at 240MHz without clock-scaling lag between taps.
-const uint32_t CPU_RELAX_AFTER_MS = 15000;
+const uint32_t CPU_RELAX_AFTER_MS = 30000;
 // Wait until a burst of interaction has settled before entering light sleep.
 const uint32_t LIGHT_SLEEP_SETTLE_MS = 10000;
 }
@@ -64,9 +64,15 @@ void noteUserActivity() {
     s_lastActivity = millis();
 }
 
-void setBusy(bool busy) {
-    s_busy = busy;
-    if (!busy) s_lastActivity = millis();
+void setBusy(BusyReason reason, bool busy) {
+    const uint8_t oldReasons = s_busyReasons;
+    if (busy) s_busyReasons |= static_cast<uint8_t>(reason);
+    else s_busyReasons &= static_cast<uint8_t>(~static_cast<uint8_t>(reason));
+    if (oldReasons && !s_busyReasons) s_lastActivity = millis();
+}
+
+static bool isBusy() {
+    return s_busyReasons != 0;
 }
 
 uint32_t msSinceActivity() {
@@ -116,7 +122,7 @@ const char* lastSleepSummary() {
 
 bool shouldAutoSleep() {
     const SystemSettingsData& s = SystemSettings::get();
-    if (s.alwaysOn || s_busy) return false;
+    if (s.alwaysOn || isBusy()) return false;
     if (s.sleepTimeoutMin <= 0) return false;
     if (s.stayAwakeOnUsb && isUsbConnected()) return false;
     return msSinceActivity() >= (uint32_t)s.sleepTimeoutMin * 60000u;
@@ -124,7 +130,7 @@ bool shouldAutoSleep() {
 
 uint32_t msUntilAutoSleep() {
     const SystemSettingsData& s = SystemSettings::get();
-    if (s.alwaysOn || s_busy || s.sleepTimeoutMin <= 0) return UINT32_MAX;
+    if (s.alwaysOn || isBusy() || s.sleepTimeoutMin <= 0) return UINT32_MAX;
     if (s.stayAwakeOnUsb && isUsbConnected()) return UINT32_MAX;
     uint32_t timeout = (uint32_t)s.sleepTimeoutMin * 60000u;
     uint32_t idle = msSinceActivity();
@@ -143,10 +149,10 @@ void boostCpu() {
 
 void relaxCpu() {
 #ifndef NATIVE_TESTING
-    // 80MHz is the lowest clock the BLE controller supports; at idle the
-    // main loop just waits on the touch queue, so it loses nothing.
+    // 160MHz keeps post-idle work responsive; touch and display work still
+    // boosts to 240MHz before running.
     if (s_boosted) {
-        setCpuFrequencyMhz(80);
+        setCpuFrequencyMhz(160);
         s_boosted = false;
     }
 #endif
@@ -157,7 +163,7 @@ void idleTick() {
 }
 
 bool canLightSleep() {
-    if (!SystemSettings::get().idleSleep || s_busy ||
+    if (!SystemSettings::get().idleSleep || isBusy() ||
         AppComm::isInitialized() || AppComm::hasPending()) return false;
 #ifndef NATIVE_TESTING
     if (WiFi.getMode() != WIFI_OFF) return false;

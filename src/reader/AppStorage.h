@@ -73,12 +73,9 @@ LastBook loadLastBook();
 SavedSystemState loadSystemState();
 bool clearSystemState();
 
-// True if this boot resumed from our own deep-sleep lock mode (BUTTON_1
-// EXT0 wakeup) rather than a fresh power-on/reset. The SD card is never
-// unmounted across a sleep-resume, so a cached content scan is still
-// trustworthy; on a fresh power-on the card could have been swapped or
-// edited by another device, so callers should treat cached scans as stale.
-// Always false under NATIVE_TESTING (no real sleep/wake cycle to detect).
+// True if this boot resumed from our own deep-sleep lock mode (BOOT button
+// EXT0 wakeup) rather than a fresh power-on/reset. Always false under
+// NATIVE_TESTING (no real sleep/wake cycle to detect).
 bool wasResumedFromSleep();
 
 // Marks every persisted content-library scan stale, forcing a rescan next
@@ -87,6 +84,7 @@ bool wasResumedFromSleep();
 // (SD file manager operations, BLE/WiFi sync uploads, etc.) so apps never
 // show a stale library after content actually changed.
 void markLibraryDirty();
+bool isLibraryIndexDirty();
 
 // One entry in a persisted recursive content scan - see saveLibraryIndex()/
 // loadLibraryIndex(). Deliberately minimal (just enough to reconstruct a
@@ -99,8 +97,7 @@ struct LibraryIndexEntry {
 
 // Persists a full recursive scan of `rootPath` (e.g. "/books") so future app
 // launches don't need to re-walk the SD card - one of the slowest operations
-// on this hardware - unless markLibraryDirty() was called or this boot is a
-// fresh power-on. Clears the dirty flag set by markLibraryDirty() on success.
+// on this hardware. Clears the dirty flag set by markLibraryDirty() on success.
 bool saveLibraryIndex(const std::string& rootPath, const std::vector<LibraryIndexEntry>& entries);
 
 struct LibraryIndex {
@@ -108,12 +105,9 @@ struct LibraryIndex {
     bool valid = false;
 };
 
-// Loads a previously-saved index for `rootPath`. `valid` is false (forcing
-// the caller to do a real scan) when no index has been saved yet, when
-// markLibraryDirty() invalidated it, or when this boot is a fresh power-on
-// (see wasResumedFromSleep()) and nothing has saved a scan since boot -
-// i.e. this single call encodes the full "should we rescan?" policy so apps
-// don't have to duplicate it.
+// Loads a previously-saved index for `rootPath`. `valid` stays true across
+// power cycles until markLibraryDirty() invalidates it or no saved index
+// exists. This avoids a costly SD walk every time the reader starts.
 LibraryIndex loadLibraryIndex(const std::string& rootPath);
 
 } // namespace AppStorage

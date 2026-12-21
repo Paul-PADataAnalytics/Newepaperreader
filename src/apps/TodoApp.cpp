@@ -161,7 +161,7 @@ void TodoApp::openDetail(size_t item) {
     m_item = item;
     SyncStore::TodoDetail d = m_store.detail(item);
     m_itemKey = d.src + ":" + d.id;
-    m_notesPage = 0;
+    m_detailPage = 0;
     m_mode = MODE_DETAIL;
     prepareDetail();
     draw();
@@ -169,17 +169,71 @@ void TodoApp::openDetail(size_t item) {
 
 void TodoApp::prepareDetail() {
     SyncStore::TodoDetail d = m_store.detail(m_item);
-    // Title block height decides where the notes start.
+    m_detailRows.clear();
+    m_detailPages.clear();
+
+    // Title/meta block height decides where the paged detail content starts.
     std::vector<std::string> titleLines = wrapLines(d.title, W - 2 * MARGIN, FONT_TITLE);
     int titleCount = titleLines.size() > 3 ? 3 : (int)titleLines.size();
-    m_notesTop = HEADER_H + 24 + titleCount * (lineHeight(FONT_TITLE) + 4) + 150;
-    m_noteLines = wrapLines(d.notes, W - 2 * MARGIN, NOTES_FONT);
-    int lh = lineHeight(NOTES_FONT) + 6;
-    m_notesPerPage = (LIST_BOTTOM - 8 - m_notesTop) / lh;
-    if (m_notesPerPage < 1) m_notesPerPage = 1;
-    int pages = ((int)m_noteLines.size() + m_notesPerPage - 1) / m_notesPerPage;
-    if (pages < 1) pages = 1;
-    if (m_notesPage >= pages) m_notesPage = pages - 1;
+    m_detailTop = HEADER_H + 24 + titleCount * (lineHeight(FONT_TITLE) + 4) + 150;
+
+    if (!d.subtasks.empty()) {
+        int done = 0;
+        for (const auto& sub : d.subtasks) if (sub.checked) done++;
+        m_detailRows.push_back({
+            DetailRow::SECTION, 0,
+            "Checklist  " + std::to_string(done) + "/" + std::to_string(d.subtasks.size()),
+            false, true, 46
+        });
+        for (size_t i = 0; i < d.subtasks.size(); i++) {
+            const auto& sub = d.subtasks[i];
+            std::vector<std::string> lines = wrapLines(
+                sub.value, W - 2 * MARGIN - 48, NOTES_FONT);
+            int lineCount = std::max(1, (int)lines.size());
+            int height = lineCount * (lineHeight(NOTES_FONT) + 6) + 14;
+            m_detailRows.push_back({
+                DetailRow::SUBTASK, i, sub.value, sub.checked, false, std::max(62, height)
+            });
+        }
+    }
+
+    std::string label = "Notes";
+    if (d.editedLocally) label += "  \xC2\xB7  edited here, sends on next sync";
+    else if (!d.editableNotes()) label += "  \xC2\xB7  read-only";
+    m_detailRows.push_back({DetailRow::SECTION, 0, label, false, true, 46});
+    std::vector<std::string> noteLines = wrapLines(d.notes, W - 2 * MARGIN, NOTES_FONT);
+    if (noteLines.empty()) {
+        m_detailRows.push_back({
+            DetailRow::NOTE, 0,
+            d.editableNotes() ? "No notes. Tap Edit notes to add some." : "No notes.",
+            false, false, lineHeight(NOTES_FONT) + 12
+        });
+    } else {
+        const int lineHeightPx = lineHeight(NOTES_FONT) + 6;
+        for (const auto& line : noteLines) {
+            m_detailRows.push_back({DetailRow::NOTE, 0, line, false, false, lineHeightPx});
+        }
+    }
+
+    size_t first = 0;
+    int used = 0;
+    const int available = LIST_BOTTOM - m_detailTop - 8;
+    for (size_t r = 0; r < m_detailRows.size(); r++) {
+        int need = m_detailRows[r].h;
+        if (m_detailRows[r].sectionKeepWithNext && r + 1 < m_detailRows.size()) {
+            need += m_detailRows[r + 1].h;
+        }
+        if (used > 0 && used + need > available) {
+            m_detailPages.push_back({first, r});
+            first = r;
+            used = 0;
+        }
+        used += m_detailRows[r].h;
+    }
+    if (first < m_detailRows.size()) m_detailPages.push_back({first, m_detailRows.size()});
+    if (m_detailPages.empty()) m_detailPages.push_back({0, 0});
+    if (m_detailPage >= (int)m_detailPages.size()) m_detailPage = (int)m_detailPages.size() - 1;
+    if (m_detailPage < 0) m_detailPage = 0;
 }
 
 void TodoApp::drawDetail() {
@@ -194,23 +248,38 @@ void TodoApp::drawDetail() {
     text(ellipsize(meta, W - 2 * MARGIN, FONT_SMALL + 2), MARGIN, y + 8, FONT_SMALL + 2, INK, true);
     text(ellipsize(d.list, W - 2 * MARGIN, FONT_SMALL), MARGIN, y + 44, FONT_SMALL, DARK);
 
-    int notesLabelY = m_notesTop - 36;
-    hRule(notesLabelY - 14);
-    std::string label = "Notes";
-    if (d.editedLocally) label += "  \xC2\xB7  edited here, sends on next sync";
-    else if (!d.editable()) label += "  \xC2\xB7  read-only";
-    sectionLabel(notesLabelY, ellipsize(label, W - 2 * MARGIN, FONT_CAPTION, true));
-
-    const int lh = lineHeight(NOTES_FONT) + 6;
-    if (m_noteLines.empty()) {
-        text(d.editable() ? "No notes. Tap Edit notes to add some." : "No notes.", MARGIN, m_notesTop, NOTES_FONT, DARK);
+    int rowY = m_detailTop;
+    const auto& page = m_detailPages[m_detailPage];
+    for (size_t r = page.first; r < page.second; r++) {
+        const DetailRow& row = m_detailRows[r];
+        if (row.kind == DetailRow::SECTION) {
+            hRule(rowY + 4);
+            sectionLabel(rowY + 22, ellipsize(row.text, W - 2 * MARGIN, FONT_CAPTION, true));
+        } else if (row.kind == DetailRow::SUBTASK) {
+            checkbox(MARGIN, rowY + 10, row.checked);
+            const int tx = MARGIN + 48;
+            std::vector<std::string> lines = wrapLines(
+                row.text, W - MARGIN - tx, NOTES_FONT);
+            for (size_t line = 0; line < lines.size(); line++) {
+                text(lines[line], tx, rowY + 6 + (int)line * (lineHeight(NOTES_FONT) + 6),
+                     NOTES_FONT, row.checked ? DARK : INK);
+            }
+            if (row.checked) {
+                for (size_t line = 0; line < lines.size(); line++) {
+                    int sw = textWidth(lines[line], NOTES_FONT);
+                    int lineY = rowY + 6 + (int)line * (lineHeight(NOTES_FONT) + 6) +
+                                lineHeight(NOTES_FONT) / 2;
+                    fillRect(tx, lineY, sw, 2, DARK);
+                }
+            }
+            if (!d.editableSubtasks()) text("Read only", W - MARGIN - 90, rowY + 10, FONT_CAPTION, MID);
+            hRule(rowY + row.h - 1, LIGHT, MARGIN, W - MARGIN);
+        } else {
+            text(row.text, MARGIN, rowY + 3, NOTES_FONT, INK);
+        }
+        rowY += row.h;
     }
-    int first = m_notesPage * m_notesPerPage;
-    for (int i = 0; i < m_notesPerPage && first + i < (int)m_noteLines.size(); i++) {
-        text(m_noteLines[first + i], MARGIN, m_notesTop + i * lh, NOTES_FONT, INK);
-    }
-    int pages = ((int)m_noteLines.size() + m_notesPerPage - 1) / m_notesPerPage;
-    if (pages > 1) pager(m_notesPage, pages);
+    if (m_detailPages.size() > 1) pager(m_detailPage, (int)m_detailPages.size());
 }
 
 // ---------------------------------------------------------------------------
@@ -274,12 +343,29 @@ void TodoApp::handleTouch(int x, int y) {
             m_editor.draw();
             return;
         }
-        int pages = ((int)m_noteLines.size() + m_notesPerPage - 1) / m_notesPerPage;
-        int step = pages > 1 ? hitPager(x, y, m_notesPage, pages) : 0;
+        int step = m_detailPages.size() > 1
+                       ? hitPager(x, y, m_detailPage, (int)m_detailPages.size())
+                       : 0;
         if (step) {
-            m_notesPage += step;
-            UIFramework::performFastPartialUpdate(framebuffer, 0, m_notesTop - 4, W, H - m_notesTop + 4,
+            m_detailPage += step;
+            UIFramework::performFastPartialUpdate(framebuffer, 0, m_detailTop - 4, W, H - m_detailTop + 4,
                                                   [this]() { drawDetail(); });
+            return;
+        }
+        int rowY = m_detailTop;
+        const auto& page = m_detailPages[m_detailPage];
+        for (size_t r = page.first; r < page.second; r++) {
+            const DetailRow& row = m_detailRows[r];
+            if (row.kind == DetailRow::SUBTASK &&
+                y >= rowY && y < rowY + row.h &&
+                d.editableSubtasks()) {
+                if (m_store.setSubtaskChecked(m_item, row.subtask, !row.checked)) {
+                    prepareDetail();
+                    draw();
+                }
+                return;
+            }
+            rowY += row.h;
         }
         return;
     }

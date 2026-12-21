@@ -62,7 +62,9 @@ class _TodosScreenState extends State<TodosScreen> {
   Future<void> _syncDevice() async {
     await _sync.syncDevice();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_sync.status.value)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(_sync.status.value)));
   }
 
   String _fmt(DateTime t) =>
@@ -84,14 +86,22 @@ class _TodosScreenState extends State<TodosScreen> {
             tooltip: 'Sync settings',
             icon: const Icon(Icons.tune),
             onPressed: () async {
-              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SyncSettingsScreen()));
+              await Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const SyncSettingsScreen()),
+              );
               _load();
             },
           ),
           IconButton(
-            tooltip: _ble.isConnected ? 'Sync with device' : 'Device not connected',
+            tooltip: _ble.isConnected
+                ? 'Sync with device'
+                : 'Device not connected',
             icon: syncing
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
                 : const Icon(Icons.sync),
             onPressed: (_ble.isConnected && !syncing) ? _syncDevice : null,
           ),
@@ -100,24 +110,46 @@ class _TodosScreenState extends State<TodosScreen> {
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: _loading
-            ? ListView(children: const [SizedBox(height: 200, child: Center(child: CircularProgressIndicator()))])
+            ? ListView(
+                children: const [
+                  SizedBox(
+                    height: 200,
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                ],
+              )
             : ListView(
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 8,
+                    ),
                     child: Text(
                       _fetchedAt == null
                           ? 'Nothing synced yet. Pull down to fetch, or set up sources in sync settings.'
                           : '${_todos.length} todos · fetched ${_fmt(_fetchedAt!)} · pull down to refresh',
-                      style: const TextStyle(color: Colors.white54, fontSize: 12),
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                   for (final p in _problems)
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                      child: Text(p, style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
+                      child: Text(
+                        p,
+                        style: const TextStyle(
+                          color: Colors.orangeAccent,
+                          fontSize: 12,
+                        ),
+                      ),
                     ),
                   for (final entry in groups.entries) _group(entry.value),
                 ],
@@ -139,10 +171,18 @@ class _TodosScreenState extends State<TodosScreen> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(first.list.isEmpty ? '(untitled list)' : first.list,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  child: Text(
+                    first.list.isEmpty ? '(untitled list)' : first.list,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
-                _badge(isNt ? 'NootTask' : 'Google', isNt ? const Color(0xFF4CAF50) : const Color(0xFF4285F4)),
+                _badge(
+                  isNt ? 'NootTask' : 'Google',
+                  isNt ? const Color(0xFF4CAF50) : const Color(0xFF4285F4),
+                ),
               ],
             ),
           ),
@@ -153,20 +193,23 @@ class _TodosScreenState extends State<TodosScreen> {
   }
 
   Widget _badge(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.2),
-          border: Border.all(color: color),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text(text, style: TextStyle(color: color, fontSize: 11)),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.2),
+      border: Border.all(color: color),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Text(text, style: TextStyle(color: color, fontSize: 11)),
+  );
 
   Widget _tile(TodoItem t) {
     final sub = <String>[
       if (t.due != null) 'Due ${t.due}',
-      if (t.pri != null) '${t.pri![0].toUpperCase()}${t.pri!.substring(1)} priority',
+      if (t.pri != null)
+        '${t.pri![0].toUpperCase()}${t.pri!.substring(1)} priority',
       if (!t.notesEditable) 'Notes encrypted',
+      if (t.subtasks.isNotEmpty)
+        '${t.subtasks.where((item) => item.checked).length}/${t.subtasks.length} checklist',
     ].join(' · ');
     final title = Text(
       t.title,
@@ -175,12 +218,24 @@ class _TodosScreenState extends State<TodosScreen> {
         color: t.done ? Colors.white38 : null,
       ),
     );
-    final leading = Icon(t.done ? Icons.check_box : Icons.check_box_outline_blank,
-        color: t.done ? Colors.white38 : const Color(0xFF00B4D8));
-    final subtitle = sub.isEmpty ? null : Text(sub, style: const TextStyle(fontSize: 12, color: Colors.white54));
+    final leading = Icon(
+      t.done ? Icons.check_box : Icons.check_box_outline_blank,
+      color: t.done ? Colors.white38 : const Color(0xFF00B4D8),
+    );
+    final subtitle = sub.isEmpty
+        ? null
+        : Text(
+            sub,
+            style: const TextStyle(fontSize: 12, color: Colors.white54),
+          );
     final notes = t.notes;
-    if (notes == null || notes.isEmpty) {
-      return ListTile(dense: true, leading: leading, title: title, subtitle: subtitle);
+    if ((notes == null || notes.isEmpty) && t.subtasks.isEmpty) {
+      return ListTile(
+        dense: true,
+        leading: leading,
+        title: title,
+        subtitle: subtitle,
+      );
     }
     return ExpansionTile(
       dense: true,
@@ -191,7 +246,35 @@ class _TodosScreenState extends State<TodosScreen> {
       collapsedShape: const Border(),
       childrenPadding: const EdgeInsets.fromLTRB(72, 0, 16, 12),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
-      children: [SelectableText(notes, style: const TextStyle(color: Colors.white70))],
+      children: [
+        for (final item in t.subtasks)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                item.checked ? Icons.check_box : Icons.check_box_outline_blank,
+                size: 18,
+                color: item.checked ? Colors.greenAccent : Colors.white54,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  item.value,
+                  style: TextStyle(
+                    color: item.checked ? Colors.white38 : Colors.white70,
+                    decoration: item.checked
+                        ? TextDecoration.lineThrough
+                        : null,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        if (notes != null && notes.isNotEmpty) ...[
+          if (t.subtasks.isNotEmpty) const SizedBox(height: 8),
+          SelectableText(notes, style: const TextStyle(color: Colors.white70)),
+        ],
+      ],
     );
   }
 }

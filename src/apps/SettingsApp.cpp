@@ -205,7 +205,7 @@ void SettingsApp::drawContent() {
 #endif
         row("Display", "4.7\" 540 x 960, 16 greys");
         sectionLabel(y + 24, "Tips");
-        textWrapped("Press the side button to sleep or wake. Waking returns you to the same page. "
+        textWrapped("Press the BOOT button to sleep or wake. Waking returns you to the same page. "
                     "Tap the top of a book page for text size and progress.",
                     MARGIN, y + 60, W - 2 * MARGIN, FONT_SMALL, INK, 0, 8);
         break;

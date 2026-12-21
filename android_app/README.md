@@ -7,7 +7,24 @@ Bluetooth LE only — the reader itself never goes online. The app:
 - sets the reader's clock on every connect,
 - syncs **todos** (NootTask + Google Tasks) and **Google Calendar** events to the
   reader on every connect, and pushes note edits made on the reader back to
-  NootTask.
+  NootTask,
+- searches the local Catalogue service, downloads reader-supported books, and
+  can immediately upload them to the EPD-Reader.
+
+Book uploads prefer the reader's temporary local Wi-Fi server when configured
+under **Device → Fast Wi-Fi book transfers**. The phone and reader use the same
+home network, and the app automatically falls back to BLE if the faster route is
+not available. Wi-Fi is off on the reader outside an active transfer.
+
+## Network catalogue
+
+Open the **Catalogue** tab to search books hosted by the local Catalogue
+service. The default server is `https://192.168.68.111`; use the settings icon
+to change it. The app accepts that server's self-signed LAN certificate, then
+searches title, author, description, category, subject and topic text. The
+filter button adds exact topic and file-type filters. Reader-supported books
+can be downloaded and sent directly to the reader; other catalogue formats can
+still be downloaded to the phone.
 
 ## Todo & calendar sync
 
@@ -24,6 +41,10 @@ Open **Device → Todo & calendar sync → Settings** (or the tune icon on the
   calendars you own that should go to the reader (new task lists are ticked
   automatically; by default only your primary calendar is ticked).
 - **Include completed items** applies to both NootTask and Google Tasks.
+
+NootTask `list` activities are also shown as checklists in the phone app and on
+the reader. Checklist changes made on the reader are queued and applied by stable
+item ID during the next NootTask sync.
 
 A sync runs automatically every time the reader connects (after the clock
 is set), or with **Sync now**. The last fetched data is cached on the phone, so

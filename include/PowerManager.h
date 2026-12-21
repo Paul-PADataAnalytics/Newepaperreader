@@ -6,7 +6,7 @@
 //
 // Auto-sleep: the device enters deep-sleep "lock mode" after
 // SystemSettings::sleepTimeoutMin minutes without user activity (touch, the
-// side button, or a user-initiated companion-app command). It never
+// power button, or a user-initiated companion-app command). It never
 // auto-sleeps while "Always on" is set, while a computer is connected over
 // USB (when "Stay awake on USB" is set), or while a BLE file transfer is in
 // progress.
@@ -18,8 +18,14 @@ void restoreAfterWake();
 // Resets the inactivity timer.
 void noteUserActivity();
 
-// Keeps the device awake while true (e.g. during a BLE upload).
-void setBusy(bool busy);
+enum BusyReason : uint8_t {
+    BUSY_BLE_TRANSFER = 1,
+    BUSY_WIFI_SESSION = 2,
+    BUSY_COVER_DECODE = 4,
+};
+
+// Keeps the device awake while any independently-owned reason remains active.
+void setBusy(BusyReason reason, bool busy);
 
 uint32_t msSinceActivity();
 bool shouldAutoSleep();

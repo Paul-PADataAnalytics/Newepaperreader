@@ -22,6 +22,7 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
+        android:usesCleartextTraffic="true"
         android:label="NER Companion"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

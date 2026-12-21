@@ -14,7 +14,7 @@ enum SleepScreenMode {
 struct SystemSettingsData {
     // Auto-sleep after this many minutes without user activity. 0 = never.
     int sleepTimeoutMin = 5;
-    // Development aid: never auto-sleep (the side button still sleeps).
+    // Development aid: never auto-sleep (Sleep now still sleeps).
     bool alwaysOn = false;
     // Never auto-sleep while a USB host (computer) is connected.
     bool stayAwakeOnUsb = true;

@@ -16,7 +16,7 @@ Since v3.0 the whole system is **portrait only** (540 x 960). The home screen sh
 
 ## Navigation
 - Every app screen has a **back chevron** at the top left. It goes up one level inside the app (for example from a book's details back to the list), and from an app's main screen back Home.
-- The side button sleeps and wakes the device from anywhere (see Chapter 9).
+- The BOOT button or Sleep tile sleeps the device; the BOOT button wakes it (see Chapter 9).
 
 ## For developers
 - All screens use the shared kit in `src/ui/UIKit.h` (header, list rows, pager, buttons, toggles, segmented controls, icons).

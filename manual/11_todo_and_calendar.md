@@ -6,7 +6,7 @@ The reader shows your todo list and calendar **without ever going online**. The 
 
 | Source | What the reader gets | Editable on the reader |
 | :--- | :--- | :--- |
-| NootTask (`apps.padanalytics.co.uk`) | Todos, filtered by category | **Notes** (sent back to NootTask) |
+| NootTask (`apps.padanalytics.co.uk`) | Todos, notes and checklist items, filtered by category | **Notes and checklist ticks** (sent back to NootTask) |
 | Google Tasks | Todos from the task lists you pick | No |
 | Google Calendar | Events from the calendars you own and pick (7 days back to 90 days ahead) | No |
 
@@ -29,7 +29,7 @@ The **Todos** tab on the phone lists the same items the reader gets. It is read-
 Every time the phone connects to the reader (tapping Connect, or the automatic reconnect when the app starts), the phone:
 
 1. sets the reader's clock and time zone;
-2. reads any note edits made on the reader and saves them to NootTask;
+2. reads note and checklist edits made on the reader and saves them to NootTask;
 3. fetches NootTask todos and the chosen Google task lists, then sends them to the reader;
 4. fetches the chosen calendars, then sends the events to the reader.
 
@@ -43,8 +43,15 @@ Open **Todos** on the home screen.
 
 - The **All / NootTask / Google** buttons filter by source. Items are grouped by NootTask category or Google task list.
 - **Show done / Hide done** (top right) shows or hides completed items.
-- Each row shows the due date ("Today", "Tomorrow", "Overdue 4 Nov"), the priority, whether the item has notes, and **edited** when it has a note change that hasn't been sent yet.
-- Tap an item to see its notes. Long notes page with **Prev / Next**.
+- Each row shows the due date ("Today", "Tomorrow", "Overdue 4 Nov"), the priority, whether the item has notes, a checklist progress count, and **edited** when it has a change that hasn't been sent yet.
+- Tap an item to see its checklist and notes. Long detail pages with **Prev / Next**.
+
+### Checklist items (NootTask only)
+
+Checklist rows show the same order and checked state as NootTask. Tap a checkbox
+row to tick or untick it. The change is saved locally and sent to NootTask on the
+next companion sync. Existing item IDs, wording and ordering are preserved on
+the server; encrypted checklist activities remain read-only.
 
 ### Editing notes (NootTask only)
 
@@ -90,7 +97,7 @@ Open **Calendar** on the home screen. It is read-only.
 
 ### Calendar sleep screen
 
-If the reader goes to sleep while the Calendar app is open (side button, the Sleep tile, or auto-sleep), the sleep screen shows the date and the coming agenda instead of the usual book cover. The reader wakes briefly just after midnight to redraw it, so "Today" stays correct. It then goes straight back to sleep. This costs one screen refresh per day. Pressing the side button wakes the reader into the Calendar app as usual.
+If the reader goes to sleep with upcoming synced calendar events (the BOOT button, Sleep tile, Sleep now, or auto-sleep), the sleep screen shows the date and the coming agenda instead of the usual book cover, from any app. The reader wakes briefly just after midnight to redraw it, so "Today" stays correct. It then goes straight back to sleep. This costs one screen refresh per day. Pressing the BOOT button restores the app that was open, unless the Calendar app itself was active, in which case it returns there as usual.
 
 ---
 
@@ -106,13 +113,13 @@ The phone uploads two files with the normal `FILE_BEGIN` / data frames / `FILE_E
 
 ```
 {"k":"meta","v":1,"ts":1762345678}
-{"k":"item","src":"nt","id":"<noot id>","list":"Pets / Fish","title":"Angelfish","done":false,"due":"2026-11-05","pri":"high","notes":"..."}
+{"k":"item","src":"nt","id":"<noot id>","list":"Pets / Fish","title":"Angelfish","done":false,"due":"2026-11-05","pri":"high","notes":"...","subs":[["<item id>","Feed fish",false,0]]}
 {"k":"item","src":"nt","id":"<noot id>","list":"Uncategorised","title":"Secret","done":false,"ro":true}
 {"k":"item","src":"gt","id":"<task id>","list":"My Tasks","title":"Buy milk","done":false,"due":"2026-11-06"}
 ```
 
 - `src` is `nt` for NootTask (notes editable unless `"ro":true`) or `gt` for Google Tasks (read-only).
-- `due` is a local date. `pri`, `notes` and `ro` are optional.
+- `due` is a local date. `pri`, `notes`, `subs`, `ro` (notes read-only) and `sro` (checklist read-only) are optional. Each `subs` entry is `[id, value, checked, order]`.
 - Items are already sorted by the phone: by source, list, not-done first, due date, then title.
 
 `/data/calendar.jsonl`:
@@ -127,15 +134,16 @@ The phone uploads two files with the normal `FILE_BEGIN` / data frames / `FILE_E
 - All-day events give their first and last (inclusive) local dates as `yyyymmdd`.
 - Descriptions are cut to 1000 characters, and the phone sends at most 1500 events.
 
-### Note edits made on the reader
+### Note and checklist edits made on the reader
 
 Each save on the reader appends a line to `/data/todo_edits.jsonl`. A later line for the same id replaces an earlier one:
 
 ```
 {"seq":12,"src":"nt","id":"<noot id>","notes":"full new text","ts":1762345678}
+{"seq":13,"src":"nt","id":"<noot id>","nup":false,"subs":[["<item id>","Feed fish",true,0]],"ts":1762345680}
 ```
 
-The phone reads the file with `READ_FILE` (base64 chunks, following `next` until `-1`). It saves each todo with `GET /api/noots/:id`, replacing or adding its `note` activity, then `PUT`s the complete activity list. It then sends `TODO_EDITS_DONE` with the highest `seq` it saved. The reader drops those lines and keeps any newer ones. Edits that fail to save stay on the reader for the next sync.
+The phone reads the file with `READ_FILE` (base64 chunks, following `next` until `-1`). It saves each todo with `GET /api/noots/:id`, replacing or adding its `note` activity and/or changing checked states in its `list` activity, then `PUT`s the complete activity list. It then sends `TODO_EDITS_DONE` with the highest `seq` it saved. The reader drops those lines and keeps any newer ones. Edits that fail to save stay on the reader for the next sync.
 
 ### On-device storage
 

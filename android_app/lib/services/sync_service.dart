@@ -45,7 +45,9 @@ class SyncService {
 
   Future<void> loadLastResult() async {
     lastSyncTime.value = await _settings.getLastSyncTime();
-    if (!running.value) status.value = await _settings.getLastSyncMessage() ?? '';
+    if (!running.value) {
+      status.value = await _settings.getLastSyncMessage() ?? '';
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -53,7 +55,9 @@ class SyncService {
   // ---------------------------------------------------------------------
 
   Future<File> _cacheFile(String name) async {
-    final dir = Directory('${(await getApplicationDocumentsDirectory()).path}/sync_cache');
+    final dir = Directory(
+      '${(await getApplicationDocumentsDirectory()).path}/sync_cache',
+    );
     if (!await dir.exists()) await dir.create(recursive: true);
     return File('${dir.path}/$name');
   }
@@ -78,7 +82,8 @@ class SyncService {
   }
 
   List<TodoItem> _todosOf(Map<String, dynamic> cache, String src) =>
-      ((cache[src] as Map<String, dynamic>?)?['items'] as List<dynamic>? ?? const [])
+      ((cache[src] as Map<String, dynamic>?)?['items'] as List<dynamic>? ??
+              const [])
           .whereType<Map<String, dynamic>>()
           .map(TodoItem.fromJson)
           .toList();
@@ -101,10 +106,18 @@ class SyncService {
     final includeCompleted = await _settings.getIncludeCompleted();
     final excluded = await _settings.getExcludedCategoryIds();
     final lists = await _settings.getSelectedTaskListIds();
-    return sortTodos([
-      ..._todosOf(cache, kSourceNootTask).where((t) => !excluded.contains(t.listId)),
-      ..._todosOf(cache, kSourceGoogleTasks).where((t) => lists.contains(t.listId)),
-    ].where((t) => includeCompleted || !t.done));
+    return sortTodos(
+      [
+        ..._todosOf(
+          cache,
+          kSourceNootTask,
+        ).where((t) => !excluded.contains(t.listId)),
+        ..._todosOf(
+          cache,
+          kSourceGoogleTasks,
+        ).where((t) => lists.contains(t.listId)),
+      ].where((t) => includeCompleted || !t.done),
+    );
   }
 
   Future<DateTime?> todosFetchedAt() async {
@@ -117,24 +130,33 @@ class SyncService {
     return latest == null ? null : DateTime.fromMillisecondsSinceEpoch(latest);
   }
 
-  Future<void> _patchCachedNotes(String id, String notes) async {
+  Future<void> _patchCachedTodoEdit(
+    String id, {
+    String? notes,
+    List<TodoSubtask>? subtasks,
+  }) async {
     final cache = await _readCache('todos.json');
     final items = _todosOf(cache, kSourceNootTask);
     final i = items.indexWhere((t) => t.id == id);
     if (i < 0) return;
     final t = items[i];
     items[i] = TodoItem(
-        src: t.src,
-        id: t.id,
-        list: t.list,
-        listId: t.listId,
-        title: t.title,
-        done: t.done,
-        due: t.due,
-        pri: t.pri,
-        notes: notes.isEmpty ? null : notes,
-        notesEditable: t.notesEditable);
-    (cache[kSourceNootTask] as Map<String, dynamic>)['items'] = items.map((t) => t.toJson()).toList();
+      src: t.src,
+      id: t.id,
+      list: t.list,
+      listId: t.listId,
+      title: t.title,
+      done: t.done,
+      due: t.due,
+      pri: t.pri,
+      notes: notes == null ? t.notes : (notes.isEmpty ? null : notes),
+      notesEditable: t.notesEditable,
+      subtasks: subtasks ?? t.subtasks,
+      subtasksEditable: t.subtasksEditable,
+    );
+    (cache[kSourceNootTask] as Map<String, dynamic>)['items'] = items
+        .map((t) => t.toJson())
+        .toList();
     await _writeCache('todos.json', cache);
   }
 
@@ -144,7 +166,8 @@ class SyncService {
 
   /// Fetches todos from NootTask and Google into the cache. Each source
   /// fails independently (keeping its cached copy). Returns problems.
-  Future<List<String>> refreshTodos() => _todoRefresh ??= _refreshTodos().whenComplete(() => _todoRefresh = null);
+  Future<List<String>> refreshTodos() =>
+      _todoRefresh ??= _refreshTodos().whenComplete(() => _todoRefresh = null);
 
   Future<List<String>> _refreshTodos() async {
     final problems = <String>[];
@@ -165,14 +188,21 @@ class SyncService {
       try {
         return await () async {
           final lists = await _google.listTaskLists();
-          final selected = await _settings.resolveSelectedTaskLists(lists.map((l) => l.id));
+          final selected = await _settings.resolveSelectedTaskLists(
+            lists.map((l) => l.id),
+          );
           final items = <TodoItem>[];
           for (final l in lists.where((l) => selected.contains(l.id))) {
-            items.addAll(await _google.fetchTasks(l.id, includeCompleted, listTitle: l.title));
+            items.addAll(
+              await _google.fetchTasks(
+                l.id,
+                includeCompleted,
+                listTitle: l.title,
+              ),
+            );
           }
           return items;
-        }()
-            .timeout(_sourceTimeout);
+        }().timeout(_sourceTimeout);
       } catch (e) {
         problems.add('Google Tasks: ${_describe(e)} (using cached)');
         return null;
@@ -183,9 +213,15 @@ class SyncService {
     final now = DateTime.now().millisecondsSinceEpoch;
     final cache = await _readCache('todos.json');
     var changed = false;
-    for (final (src, items) in [(kSourceNootTask, results[0]), (kSourceGoogleTasks, results[1])]) {
+    for (final (src, items) in [
+      (kSourceNootTask, results[0]),
+      (kSourceGoogleTasks, results[1]),
+    ]) {
       if (items == null) continue;
-      cache[src] = {'fetched': now, 'items': items.map((t) => t.toJson()).toList()};
+      cache[src] = {
+        'fetched': now,
+        'items': items.map((t) => t.toJson()).toList(),
+      };
       changed = true;
     }
     if (changed) await _writeCache('todos.json', cache);
@@ -195,21 +231,28 @@ class SyncService {
   /// The calendar window: 7 days back to 90 days ahead (whole local days).
   (DateTime, DateTime) calendarWindow([DateTime? now]) {
     final n = now ?? DateTime.now();
-    return (DateTime(n.year, n.month, n.day - 7), DateTime(n.year, n.month, n.day + 91));
+    return (
+      DateTime(n.year, n.month, n.day - 7),
+      DateTime(n.year, n.month, n.day + 91),
+    );
   }
 
   /// Fetches the selected calendars' events; falls back to the cache.
-  Future<(List<CalendarEvent>, String?)> _events(DateTime from, DateTime to) async {
+  Future<(List<CalendarEvent>, String?)> _events(
+    DateTime from,
+    DateTime to,
+  ) async {
     String? problem;
     if (await _google.isConnected()) {
       try {
         final events = await () async {
           final cals = await _google.listOwnedCalendars();
           final chosen = await _settings.getSelectedCalendarIds();
-          final selected = cals.where((c) => chosen == null ? c.primary : chosen.contains(c.id)).toList();
+          final selected = cals
+              .where((c) => chosen == null ? c.primary : chosen.contains(c.id))
+              .toList();
           return _google.fetchEvents(selected, from, to);
-        }()
-            .timeout(_sourceTimeout);
+        }().timeout(_sourceTimeout);
         await _writeCache('events.json', {
           'fetched': DateTime.now().millisecondsSinceEpoch,
           'events': events.map((e) => e.toJson()).toList(),
@@ -238,7 +281,8 @@ class SyncService {
 
   /// Runs the full sync with the connected device. Only one runs at a time;
   /// a second call returns the running one.
-  Future<void> syncDevice() => _deviceSync ??= _syncDevice().whenComplete(() => _deviceSync = null);
+  Future<void> syncDevice() =>
+      _deviceSync ??= _syncDevice().whenComplete(() => _deviceSync = null);
 
   Future<void> _syncDevice() async {
     if (!_ble.isConnected) return;
@@ -288,9 +332,18 @@ class SyncService {
         if (problem != null) parts.add(problem);
         status.value = 'Sending ${events.length} events...';
         try {
-          await _upload('calendar.jsonl',
-              buildCalendarJsonl(events, ts, from.millisecondsSinceEpoch ~/ 1000, to.millisecondsSinceEpoch ~/ 1000));
-          parts.add('${events.length > kMaxCalendarEvents ? kMaxCalendarEvents : events.length} events');
+          await _upload(
+            'calendar.jsonl',
+            buildCalendarJsonl(
+              events,
+              ts,
+              from.millisecondsSinceEpoch ~/ 1000,
+              to.millisecondsSinceEpoch ~/ 1000,
+            ),
+          );
+          parts.add(
+            '${events.length > kMaxCalendarEvents ? kMaxCalendarEvents : events.length} events',
+          );
         } catch (e) {
           parts.add('Calendar upload failed: ${_describe(e)}');
         }
@@ -332,8 +385,14 @@ class SyncService {
         continue;
       }
       try {
-        await _nootTask.updateNotes(edit.id, edit.notes).timeout(const Duration(seconds: 45));
-        await _patchCachedNotes(edit.id, edit.notes);
+        await _nootTask
+            .updateTodo(edit.id, notes: edit.notes, subtasks: edit.subtasks)
+            .timeout(const Duration(seconds: 45));
+        await _patchCachedTodoEdit(
+          edit.id,
+          notes: edit.notes,
+          subtasks: edit.subtasks,
+        );
         saved++;
       } on NootTaskNotFoundException {
         dropped++;
@@ -353,9 +412,17 @@ class SyncService {
     if (upTo != null) await _ble.todoEditsDone(upTo);
 
     final msg = <String>[];
-    if (saved > 0) msg.add('$saved note edit${saved == 1 ? '' : 's'} saved');
-    if (dropped > 0) msg.add('$dropped edit${dropped == 1 ? '' : 's'} discarded (todo deleted or notes encrypted)');
-    if (failed.isNotEmpty) msg.add('${failed.length} note edit${failed.length == 1 ? '' : 's'} pending: $lastError');
+    if (saved > 0) msg.add('$saved todo edit${saved == 1 ? '' : 's'} saved');
+    if (dropped > 0) {
+      msg.add(
+        '$dropped edit${dropped == 1 ? '' : 's'} discarded (todo deleted or notes encrypted)',
+      );
+    }
+    if (failed.isNotEmpty) {
+      msg.add(
+        '${failed.length} todo edit${failed.length == 1 ? '' : 's'} pending: $lastError',
+      );
+    }
     return msg.isEmpty ? null : msg.join(', ');
   }
 
@@ -375,7 +442,9 @@ class SyncService {
   String _describe(Object e) {
     if (e is TimeoutException) return 'timed out';
     if (e is SocketException) return 'offline';
-    if (e is HttpException || e is http.ClientException) return 'network error (offline?)';
+    if (e is HttpException || e is http.ClientException) {
+      return 'network error (offline?)';
+    }
     return '$e';
   }
 }

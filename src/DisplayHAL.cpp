@@ -140,6 +140,17 @@ static float s_battVoltage = -1.0f;
 static uint32_t s_battSampleMs = 0;
 static const uint32_t BATTERY_SAMPLE_INTERVAL_MS = 60000;
 
+static void useEpdConfigPin() {
+    gpio_set_level(CFG_STR, 1);
+    gpio_set_direction(CFG_STR, GPIO_MODE_OUTPUT);
+}
+
+static void usePowerButtonPin() {
+    gpio_set_direction(CFG_STR, GPIO_MODE_INPUT);
+    gpio_pullup_en(CFG_STR);
+    gpio_pulldown_dis(CFG_STR);
+}
+
 // The battery divider is not behind the panel's POWER_EN switch (it reads
 // the same with the rails off), so sampling doesn't need the panel powered.
 static void sampleBattery() {
@@ -153,11 +164,15 @@ struct EpdPowerScope {
     EpdPowerScope() {
         if (s_epdPowerDepth++ == 0) {
             PowerManager::boostCpu();
+            useEpdConfigPin();
             epd_poweron();
         }
     }
     ~EpdPowerScope() {
-        if (--s_epdPowerDepth == 0) epd_poweroff();
+        if (--s_epdPowerDepth == 0) {
+            epd_poweroff();
+            usePowerButtonPin();
+        }
     }
 };
 #define EPD_POWER_SCOPE() EpdPowerScope _epdPowerScope
@@ -167,15 +182,11 @@ static uint8_t s_touchAddress = 0x5D;
 
 void DisplayHAL::init() {
     epd_init();
+    usePowerButtonPin();
 
-    // NOTE: GPIO0 must NEVER be touched here (pinMode/pullup/etc) - it is
-    // hard-wired on this board to the 74HCT4094D CFG_STR line used
-    // internally by the LilyGo-EPD47 driver (epd_poweron/epd_poweroff config
-    // shift register strobe). Reconfiguring it as an input (e.g. for a
-    // "BOOT button" feature) silently breaks the EPD driver's ability to
-    // strobe its config register - code runs with no crash/error, but the
-    // panel never visibly updates again. Confirmed via git bisect + GPIO map
-    // in .pio/libdeps/*/LilyGo-EPD47/README.MD ("0 | 74HCT4094D CFG_STR | Free: no").
+    // GPIO0 is shared with the display driver's CFG_STR strobe. Keep it as a
+    // pulled-up button input while idle; EpdPowerScope temporarily restores
+    // output mode for every display refresh.
 
     // The GT911 is put into its sleep mode before deep sleep (see
     // prepareForDeepSleep()); a high pulse on INT wakes it back up. Harmless
@@ -222,7 +233,11 @@ void DisplayHAL::powerOn() {
 }
 
 void DisplayHAL::powerOff() {
-    if (s_epdPowerDepth == 0) epd_poweroff();
+    if (s_epdPowerDepth == 0) {
+        useEpdConfigPin();
+        epd_poweroff();
+        usePowerButtonPin();
+    }
 }
 
 void DisplayHAL::prepareForDeepSleep() {
@@ -230,7 +245,9 @@ void DisplayHAL::prepareForDeepSleep() {
     // Zero the whole EPD config register (not just the HV rails), as the
     // LilyGo deep-sleep reference does - this is what gets the board down
     // to its ~0.4mA sleep figure.
+    useEpdConfigPin();
     epd_poweroff_all();
+    usePowerButtonPin();
     s_epdPowerDepth = 0;
     // Command the GT911 into sleep (INT is driven low by sleep()); it would
     // otherwise keep scanning the panel at several mA all night.
